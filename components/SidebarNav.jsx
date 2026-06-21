@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, Map, Database, LogOut } from 'lucide-react'
+import { LayoutDashboard, Map, Database, LogOut, Route } from 'lucide-react'
 import { toast } from 'sonner'
 
 function NavInner({ user, onNavigate }) {
@@ -12,7 +12,10 @@ function NavInner({ user, onNavigate }) {
   const items = [
     { href: '/', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/?view=map', label: 'Map View', icon: Map, match: '/' },
-    ...(user?.role === 'admin' ? [{ href: '/assets', label: 'Asset Management', icon: Database }] : []),
+    ...(user?.role === 'admin' ? [
+      { href: '/assets', label: 'Asset Management', icon: Database },
+      { href: '/routes', label: 'Route Touring', icon: Route },
+    ] : []),
   ]
 
   const handleLogout = async () => {

@@ -265,8 +265,34 @@ agent_communication:
         CSV export/import roundtrip. Cookie name is `hb_session`. All routes prefixed with /api.
     - agent: "main"
       message: |
-        AUDIT FIX ROUND 1 — 10 areas audited (role admin/viewer, CRUD, photo upload, OSM markers, filter layer,
-        click-pick coords, mobile/tablet responsive, RLS equivalent, error handling, performance).
+        FEATURE ADDITION: Route Touring Planner. New collection `routes` + 5 new endpoints:
+        - GET /api/routes (auth) -> { routes: [...] } with computed length_km per route
+        - POST /api/routes (admin) -> create route with name, description, points[{lat,lng,label}]
+        - GET /api/routes/:id (auth) -> single route
+        - PUT /api/routes/:id (admin) -> update
+        - DELETE /api/routes/:id (admin) -> delete
+        - GET /api/routes/:id/coverage?radius_km=1 (auth) -> { total, byType, byStatus, assets: [{...,distance_km}] }
+          Uses haversine + point-to-segment distance from /app/lib/distance.js
+        Seed: 2 demo routes auto-created on first run (North Coast Heritage Tour 5 points, East Belitung Beach Tour 3 points).
+        New admin page /routes with card grid (mini map preview, name, points, km, Preview/Edit/Delete).
+        New RouteFormDialog with side-by-side map (click to add point, drag to reposition) + list (reorder/delete/edit lat-lng-label).
+        Dashboard adds RouteSelector dropdown at top center; when route selected:
+          - MapView draws polyline + numbered waypoints (green start, red end, amber transit)
+          - Non-covered assets dimmed (opacity ~0.5)
+          - SummaryPanel swaps to RouteCoverageSummary showing waypoints/km/covered + 9-type breakdown + waypoint list
+          - Auto-fit map bounds
+        Asset endpoints UNCHANGED — should not regress.
+        Validation: backend filters non-finite lat/lng on save, requires name.
+        UI z-index of Dialog/Sheet/AlertDialog bumped to 2000+ so they overlay leaflet controls properly.
+        Please backend-test:
+        - GET /api/routes auth gating + returns seeded routes with length_km
+        - POST /api/routes admin only (viewer 403, missing name 400, valid -> 200 with new id)
+        - GET /api/routes/:id 404 for unknown, returns single route
+        - PUT /api/routes/:id admin only, partial updates work
+        - DELETE /api/routes/:id admin only, then GET returns 404
+        - GET /api/routes/:id/coverage with radius_km=1 returns expected byType keys (billboard, neonbox, etc.)
+        - Coverage with radius_km=10 should cover more assets than radius_km=0.5
+        - All asset CRUD/auth/upload regression unchanged.
         Bugs fixed:
         1. Map picker did NOT re-center when editing a different asset (MapContainer center prop is mount-only).
            Added SetViewOnChange child component using useMap().setView when center prop changes.

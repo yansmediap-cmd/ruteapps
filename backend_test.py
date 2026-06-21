@@ -683,15 +683,584 @@ test-import-2,Import Test Neonbox 1,neonbox,-2.81,107.71,Jalan Import 2,Belitung
     except Exception as e:
         print_test("Admin imports CSV", False, f"Exception: {e}")
 
+def test_routes_get():
+    """Test 13: GET /api/routes"""
+    print("=" * 60)
+    print("TEST 13: GET /api/routes")
+    print("=" * 60)
+    
+    # Test 13a: No cookie -> 401
+    try:
+        resp = requests.get(f"{BASE_URL}/routes")
+        
+        if resp.status_code == 401:
+            print_test("GET /routes without auth returns 401", True)
+        else:
+            print_test("GET /routes without auth returns 401", False, f"Expected 401, got {resp.status_code}")
+    except Exception as e:
+        print_test("GET /routes without auth returns 401", False, f"Exception: {e}")
+    
+    # Test 13b: Viewer can read routes -> 200
+    try:
+        resp = viewer_session.get(f"{BASE_URL}/routes")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if "routes" in data:
+                routes = data["routes"]
+                if len(routes) >= 2:
+                    # Check structure: id, name, description, points, length_km
+                    first_route = routes[0]
+                    required_fields = ["id", "name", "description", "points", "length_km"]
+                    has_all_fields = all(field in first_route for field in required_fields)
+                    
+                    if has_all_fields:
+                        # Check points is array
+                        if isinstance(first_route["points"], list) and len(first_route["points"]) > 0:
+                            # Check length_km is computed
+                            if isinstance(first_route["length_km"], (int, float)) and first_route["length_km"] > 0:
+                                print_test("Viewer GET /routes returns seeded routes", True, 
+                                         f"Found {len(routes)} routes with correct structure, length_km computed")
+                            else:
+                                print_test("Viewer GET /routes returns seeded routes", False, 
+                                         f"length_km not computed: {first_route['length_km']}")
+                        else:
+                            print_test("Viewer GET /routes returns seeded routes", False, 
+                                     f"points is not array or empty: {first_route['points']}")
+                    else:
+                        print_test("Viewer GET /routes returns seeded routes", False, 
+                                 f"Missing required fields. Got: {list(first_route.keys())}")
+                else:
+                    print_test("Viewer GET /routes returns seeded routes", False, 
+                             f"Expected >= 2 routes, got {len(routes)}")
+            else:
+                print_test("Viewer GET /routes returns seeded routes", False, f"No routes field in response: {data}")
+        else:
+            print_test("Viewer GET /routes returns seeded routes", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Viewer GET /routes returns seeded routes", False, f"Exception: {e}")
+    
+    # Test 13c: Admin can also read routes -> 200
+    try:
+        resp = admin_session.get(f"{BASE_URL}/routes")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if "routes" in data and len(data["routes"]) >= 2:
+                print_test("Admin GET /routes returns routes", True, f"Found {len(data['routes'])} routes")
+            else:
+                print_test("Admin GET /routes returns routes", False, f"Invalid response: {data}")
+        else:
+            print_test("Admin GET /routes returns routes", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Admin GET /routes returns routes", False, f"Exception: {e}")
+
+def test_routes_create():
+    """Test 14: POST /api/routes"""
+    print("=" * 60)
+    print("TEST 14: POST /api/routes")
+    print("=" * 60)
+    
+    # Test 14a: No cookie -> 403
+    try:
+        resp = requests.post(f"{BASE_URL}/routes", json={
+            "name": "Test Route",
+            "description": "Test description",
+            "points": [{"lat": -2.74, "lng": 107.65, "label": "Point 1"}]
+        })
+        
+        if resp.status_code == 403 or resp.status_code == 401:
+            print_test("POST /routes without auth returns 403/401", True, f"Status: {resp.status_code}")
+        else:
+            print_test("POST /routes without auth returns 403/401", False, f"Expected 403/401, got {resp.status_code}")
+    except Exception as e:
+        print_test("POST /routes without auth returns 403/401", False, f"Exception: {e}")
+    
+    # Test 14b: Viewer cannot create -> 403
+    try:
+        resp = viewer_session.post(f"{BASE_URL}/routes", json={
+            "name": "Test Route Viewer",
+            "description": "Test description",
+            "points": [{"lat": -2.74, "lng": 107.65, "label": "Point 1"}]
+        })
+        
+        if resp.status_code == 403:
+            print_test("Viewer cannot create route (403)", True)
+        else:
+            print_test("Viewer cannot create route (403)", False, f"Expected 403, got {resp.status_code}")
+    except Exception as e:
+        print_test("Viewer cannot create route (403)", False, f"Exception: {e}")
+    
+    # Test 14c: Admin with empty name -> 400
+    try:
+        resp = admin_session.post(f"{BASE_URL}/routes", json={
+            "name": "",
+            "points": []
+        })
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            if "error" in data:
+                print_test("Admin POST with empty name returns 400", True, f"Error: {data['error']}")
+            else:
+                print_test("Admin POST with empty name returns 400", False, "No error field in response")
+        else:
+            print_test("Admin POST with empty name returns 400", False, f"Expected 400, got {resp.status_code}")
+    except Exception as e:
+        print_test("Admin POST with empty name returns 400", False, f"Exception: {e}")
+    
+    # Test 14d: Admin with valid body -> 200
+    global created_route_id
+    created_route_id = None
+    
+    try:
+        resp = admin_session.post(f"{BASE_URL}/routes", json={
+            "name": "Test Route Admin",
+            "description": "Test route created by test suite",
+            "points": [
+                {"lat": -2.74, "lng": 107.65, "label": "Point 1"},
+                {"lat": -2.55, "lng": 107.70, "label": "Point 2"}
+            ]
+        })
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if "route" in data and "id" in data["route"]:
+                created_route_id = data["route"]["id"]
+                route = data["route"]
+                
+                # Verify structure
+                if "name" in route and "points" in route and "length_km" in route:
+                    if route["name"] == "Test Route Admin" and len(route["points"]) == 2:
+                        if isinstance(route["length_km"], (int, float)) and route["length_km"] > 0:
+                            print_test("Admin creates route with valid body", True, 
+                                     f"Created route ID: {created_route_id}, length_km: {route['length_km']}")
+                        else:
+                            print_test("Admin creates route with valid body", False, 
+                                     f"length_km not computed: {route['length_km']}")
+                    else:
+                        print_test("Admin creates route with valid body", False, 
+                                 f"Name or points mismatch: {route}")
+                else:
+                    print_test("Admin creates route with valid body", False, 
+                             f"Missing required fields: {list(route.keys())}")
+            else:
+                print_test("Admin creates route with valid body", False, f"Invalid response: {data}")
+        else:
+            print_test("Admin creates route with valid body", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Admin creates route with valid body", False, f"Exception: {e}")
+    
+    # Test 14e: Verify route can be fetched via GET /api/routes/:id
+    if created_route_id:
+        try:
+            resp = admin_session.get(f"{BASE_URL}/routes/{created_route_id}")
+            
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("route", {}).get("id") == created_route_id:
+                    print_test("Created route can be fetched by ID", True, f"Route: {data['route']['name']}")
+                else:
+                    print_test("Created route can be fetched by ID", False, f"ID mismatch: {data}")
+            else:
+                print_test("Created route can be fetched by ID", False, f"Status {resp.status_code}: {resp.text}")
+        except Exception as e:
+            print_test("Created route can be fetched by ID", False, f"Exception: {e}")
+    
+    # Test 14f: Non-finite lat/lng points are filtered out
+    try:
+        resp = admin_session.post(f"{BASE_URL}/routes", json={
+            "name": "Test Route with Invalid Points",
+            "description": "Testing point filtering",
+            "points": [
+                {"lat": -2.74, "lng": 107.65, "label": "Valid Point"},
+                {"lat": "abc", "lng": 107.70, "label": "Invalid lat"},
+                {"lat": -2.55, "lng": None, "label": "Invalid lng"},
+                {"lat": -2.60, "lng": 107.75, "label": "Valid Point 2"}
+            ]
+        })
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            route = data.get("route", {})
+            points = route.get("points", [])
+            
+            # Should only have 2 valid points
+            if len(points) == 2:
+                print_test("Non-finite lat/lng points are filtered", True, 
+                         f"4 points submitted, {len(points)} valid points saved")
+            else:
+                print_test("Non-finite lat/lng points are filtered", False, 
+                         f"Expected 2 valid points, got {len(points)}")
+        else:
+            print_test("Non-finite lat/lng points are filtered", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Non-finite lat/lng points are filtered", False, f"Exception: {e}")
+
+def test_routes_get_by_id():
+    """Test 15: GET /api/routes/:id"""
+    print("=" * 60)
+    print("TEST 15: GET /api/routes/:id")
+    print("=" * 60)
+    
+    # Test 15a: No cookie -> 401
+    try:
+        if created_route_id:
+            resp = requests.get(f"{BASE_URL}/routes/{created_route_id}")
+            
+            if resp.status_code == 401:
+                print_test("GET /routes/:id without auth returns 401", True)
+            else:
+                print_test("GET /routes/:id without auth returns 401", False, f"Expected 401, got {resp.status_code}")
+        else:
+            print_test("GET /routes/:id without auth returns 401", False, "No created route ID available")
+    except Exception as e:
+        print_test("GET /routes/:id without auth returns 401", False, f"Exception: {e}")
+    
+    # Test 15b: Existing route -> 200
+    if created_route_id:
+        try:
+            resp = admin_session.get(f"{BASE_URL}/routes/{created_route_id}")
+            
+            if resp.status_code == 200:
+                data = resp.json()
+                if "route" in data and data["route"]["id"] == created_route_id:
+                    print_test("GET existing route by ID", True, f"Route: {data['route']['name']}")
+                else:
+                    print_test("GET existing route by ID", False, f"Invalid response: {data}")
+            else:
+                print_test("GET existing route by ID", False, f"Status {resp.status_code}: {resp.text}")
+        except Exception as e:
+            print_test("GET existing route by ID", False, f"Exception: {e}")
+    else:
+        print_test("GET existing route by ID", False, "No created route ID available")
+    
+    # Test 15c: Unknown UUID -> 404
+    try:
+        resp = admin_session.get(f"{BASE_URL}/routes/00000000-0000-0000-0000-000000000000")
+        
+        if resp.status_code == 404:
+            print_test("GET non-existing route returns 404", True)
+        else:
+            print_test("GET non-existing route returns 404", False, f"Expected 404, got {resp.status_code}")
+    except Exception as e:
+        print_test("GET non-existing route returns 404", False, f"Exception: {e}")
+
+def test_routes_update():
+    """Test 16: PUT /api/routes/:id"""
+    print("=" * 60)
+    print("TEST 16: PUT /api/routes/:id")
+    print("=" * 60)
+    
+    if not created_route_id:
+        print_test("PUT route", False, "No created route ID available")
+        return
+    
+    # Test 16a: Viewer cannot update -> 403
+    try:
+        resp = viewer_session.put(f"{BASE_URL}/routes/{created_route_id}", json={
+            "description": "Updated by viewer"
+        })
+        
+        if resp.status_code == 403:
+            print_test("Viewer cannot update route (403)", True)
+        else:
+            print_test("Viewer cannot update route (403)", False, f"Expected 403, got {resp.status_code}")
+    except Exception as e:
+        print_test("Viewer cannot update route (403)", False, f"Exception: {e}")
+    
+    # Test 16b: Admin partial update (description only) -> 200
+    try:
+        resp = admin_session.put(f"{BASE_URL}/routes/{created_route_id}", json={
+            "description": "Updated description by admin"
+        })
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            route = data.get("route", {})
+            
+            if route.get("description") == "Updated description by admin":
+                # Verify name didn't change
+                if route.get("name") == "Test Route Admin":
+                    print_test("Admin partial update (description only)", True, 
+                             f"Description updated, name unchanged: {route['name']}")
+                else:
+                    print_test("Admin partial update (description only)", False, 
+                             f"Name changed unexpectedly: {route.get('name')}")
+            else:
+                print_test("Admin partial update (description only)", False, 
+                         f"Description not updated: {route.get('description')}")
+        else:
+            print_test("Admin partial update (description only)", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Admin partial update (description only)", False, f"Exception: {e}")
+    
+    # Test 16c: Admin update points -> 200 with new length_km
+    try:
+        # Get original length_km
+        get_resp = admin_session.get(f"{BASE_URL}/routes/{created_route_id}")
+        original_length = get_resp.json().get("route", {}).get("length_km")
+        
+        # Update with 3 points
+        resp = admin_session.put(f"{BASE_URL}/routes/{created_route_id}", json={
+            "points": [
+                {"lat": -2.74, "lng": 107.65, "label": "New Point 1"},
+                {"lat": -2.55, "lng": 107.70, "label": "New Point 2"},
+                {"lat": -2.60, "lng": 107.75, "label": "New Point 3"}
+            ]
+        })
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            route = data.get("route", {})
+            new_length = route.get("length_km")
+            new_points = route.get("points", [])
+            
+            if len(new_points) == 3:
+                if isinstance(new_length, (int, float)) and new_length != original_length:
+                    print_test("Admin update points with new length_km", True, 
+                             f"Points updated to 3, length_km recomputed: {original_length} -> {new_length}")
+                else:
+                    print_test("Admin update points with new length_km", False, 
+                             f"length_km not recomputed: {original_length} -> {new_length}")
+            else:
+                print_test("Admin update points with new length_km", False, 
+                         f"Expected 3 points, got {len(new_points)}")
+        else:
+            print_test("Admin update points with new length_km", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Admin update points with new length_km", False, f"Exception: {e}")
+    
+    # Test 16d: Admin with empty name -> 400
+    try:
+        resp = admin_session.put(f"{BASE_URL}/routes/{created_route_id}", json={
+            "name": ""
+        })
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            if "error" in data:
+                print_test("Admin PUT with empty name returns 400", True, f"Error: {data['error']}")
+            else:
+                print_test("Admin PUT with empty name returns 400", False, "No error field in response")
+        else:
+            print_test("Admin PUT with empty name returns 400", False, f"Expected 400, got {resp.status_code}")
+    except Exception as e:
+        print_test("Admin PUT with empty name returns 400", False, f"Exception: {e}")
+
+def test_routes_coverage():
+    """Test 17: GET /api/routes/:id/coverage"""
+    print("=" * 60)
+    print("TEST 17: GET /api/routes/:id/coverage")
+    print("=" * 60)
+    
+    # Get a seeded route ID (first route from GET /routes)
+    try:
+        routes_resp = admin_session.get(f"{BASE_URL}/routes")
+        routes = routes_resp.json().get("routes", [])
+        if not routes:
+            print_test("GET /routes/:id/coverage", False, "No routes available for testing")
+            return
+        
+        test_route_id = routes[0]["id"]
+    except Exception as e:
+        print_test("GET /routes/:id/coverage", False, f"Failed to get routes: {e}")
+        return
+    
+    # Test 17a: No cookie -> 401
+    try:
+        resp = requests.get(f"{BASE_URL}/routes/{test_route_id}/coverage")
+        
+        if resp.status_code == 401:
+            print_test("GET /routes/:id/coverage without auth returns 401", True)
+        else:
+            print_test("GET /routes/:id/coverage without auth returns 401", False, f"Expected 401, got {resp.status_code}")
+    except Exception as e:
+        print_test("GET /routes/:id/coverage without auth returns 401", False, f"Exception: {e}")
+    
+    # Test 17b: Viewer can read coverage -> 200
+    try:
+        resp = viewer_session.get(f"{BASE_URL}/routes/{test_route_id}/coverage")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            required_fields = ["route_id", "radius_km", "total", "byType", "byStatus", "assets"]
+            has_all_fields = all(field in data for field in required_fields)
+            
+            if has_all_fields:
+                # Check default radius_km is 1
+                if data["radius_km"] == 1:
+                    print_test("Viewer GET /routes/:id/coverage (default radius)", True, 
+                             f"radius_km: {data['radius_km']}, total: {data['total']}, byType keys: {list(data['byType'].keys())}")
+                else:
+                    print_test("Viewer GET /routes/:id/coverage (default radius)", False, 
+                             f"Expected radius_km=1, got {data['radius_km']}")
+            else:
+                print_test("Viewer GET /routes/:id/coverage (default radius)", False, 
+                         f"Missing required fields. Got: {list(data.keys())}")
+        else:
+            print_test("Viewer GET /routes/:id/coverage (default radius)", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Viewer GET /routes/:id/coverage (default radius)", False, f"Exception: {e}")
+    
+    # Test 17c: Coverage with radius_km=0.5 -> total <= total at radius_km=1
+    try:
+        resp_1km = admin_session.get(f"{BASE_URL}/routes/{test_route_id}/coverage?radius_km=1")
+        resp_05km = admin_session.get(f"{BASE_URL}/routes/{test_route_id}/coverage?radius_km=0.5")
+        
+        if resp_1km.status_code == 200 and resp_05km.status_code == 200:
+            total_1km = resp_1km.json().get("total", 0)
+            total_05km = resp_05km.json().get("total", 0)
+            
+            if total_05km <= total_1km:
+                print_test("Coverage radius_km=0.5 <= radius_km=1", True, 
+                         f"0.5km: {total_05km} assets, 1km: {total_1km} assets")
+            else:
+                print_test("Coverage radius_km=0.5 <= radius_km=1", False, 
+                         f"0.5km: {total_05km} > 1km: {total_1km}")
+        else:
+            print_test("Coverage radius_km=0.5 <= radius_km=1", False, 
+                     f"Status: {resp_1km.status_code}, {resp_05km.status_code}")
+    except Exception as e:
+        print_test("Coverage radius_km=0.5 <= radius_km=1", False, f"Exception: {e}")
+    
+    # Test 17d: Coverage with radius_km=10 -> total >= total at radius_km=1
+    try:
+        resp_1km = admin_session.get(f"{BASE_URL}/routes/{test_route_id}/coverage?radius_km=1")
+        resp_10km = admin_session.get(f"{BASE_URL}/routes/{test_route_id}/coverage?radius_km=10")
+        
+        if resp_1km.status_code == 200 and resp_10km.status_code == 200:
+            total_1km = resp_1km.json().get("total", 0)
+            total_10km = resp_10km.json().get("total", 0)
+            
+            if total_10km >= total_1km:
+                print_test("Coverage radius_km=10 >= radius_km=1", True, 
+                         f"10km: {total_10km} assets, 1km: {total_1km} assets")
+            else:
+                print_test("Coverage radius_km=10 >= radius_km=1", False, 
+                         f"10km: {total_10km} < 1km: {total_1km}")
+        else:
+            print_test("Coverage radius_km=10 >= radius_km=1", False, 
+                     f"Status: {resp_1km.status_code}, {resp_10km.status_code}")
+    except Exception as e:
+        print_test("Coverage radius_km=10 >= radius_km=1", False, f"Exception: {e}")
+    
+    # Test 17e: Verify byType has expected keys
+    try:
+        resp = admin_session.get(f"{BASE_URL}/routes/{test_route_id}/coverage?radius_km=10")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            by_type = data.get("byType", {})
+            
+            # Check for expected type keys (some can be 0 or missing)
+            expected_types = ["billboard", "neonbox", "umbul_umbul", "dealer", "ahass", "restaurant", "tourism", "hotel"]
+            # At least some of these should be present
+            present_types = [t for t in expected_types if t in by_type]
+            
+            if len(present_types) >= 3:
+                print_test("Coverage byType has expected keys", True, 
+                         f"Found {len(present_types)} expected types: {present_types}")
+            else:
+                print_test("Coverage byType has expected keys", False, 
+                         f"Only found {len(present_types)} expected types: {present_types}, all keys: {list(by_type.keys())}")
+        else:
+            print_test("Coverage byType has expected keys", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Coverage byType has expected keys", False, f"Exception: {e}")
+    
+    # Test 17f: Unknown route id -> 404
+    try:
+        resp = admin_session.get(f"{BASE_URL}/routes/00000000-0000-0000-0000-000000000000/coverage")
+        
+        if resp.status_code == 404:
+            print_test("Coverage for non-existing route returns 404", True)
+        else:
+            print_test("Coverage for non-existing route returns 404", False, f"Expected 404, got {resp.status_code}")
+    except Exception as e:
+        print_test("Coverage for non-existing route returns 404", False, f"Exception: {e}")
+    
+    # Test 17g: Verify assets have distance_km field
+    try:
+        resp = admin_session.get(f"{BASE_URL}/routes/{test_route_id}/coverage?radius_km=10")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            assets = data.get("assets", [])
+            
+            if assets:
+                # Check first asset has distance_km
+                first_asset = assets[0]
+                if "distance_km" in first_asset:
+                    if isinstance(first_asset["distance_km"], (int, float)):
+                        print_test("Coverage assets have distance_km field", True, 
+                                 f"First asset distance_km: {first_asset['distance_km']}")
+                    else:
+                        print_test("Coverage assets have distance_km field", False, 
+                                 f"distance_km is not numeric: {first_asset['distance_km']}")
+                else:
+                    print_test("Coverage assets have distance_km field", False, 
+                             f"distance_km field missing. Keys: {list(first_asset.keys())}")
+            else:
+                print_test("Coverage assets have distance_km field", True, "No assets in coverage (acceptable)")
+        else:
+            print_test("Coverage assets have distance_km field", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Coverage assets have distance_km field", False, f"Exception: {e}")
+
+def test_routes_delete():
+    """Test 18: DELETE /api/routes/:id"""
+    print("=" * 60)
+    print("TEST 18: DELETE /api/routes/:id")
+    print("=" * 60)
+    
+    if not created_route_id:
+        print_test("DELETE route", False, "No created route ID available")
+        return
+    
+    # Test 18a: Viewer cannot delete -> 403
+    try:
+        resp = viewer_session.delete(f"{BASE_URL}/routes/{created_route_id}")
+        
+        if resp.status_code == 403:
+            print_test("Viewer cannot delete route (403)", True)
+        else:
+            print_test("Viewer cannot delete route (403)", False, f"Expected 403, got {resp.status_code}")
+    except Exception as e:
+        print_test("Viewer cannot delete route (403)", False, f"Exception: {e}")
+    
+    # Test 18b: Admin can delete -> 200
+    try:
+        resp = admin_session.delete(f"{BASE_URL}/routes/{created_route_id}")
+        
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("ok") == True:
+                # Verify it's deleted by trying to GET it
+                get_resp = admin_session.get(f"{BASE_URL}/routes/{created_route_id}")
+                if get_resp.status_code == 404:
+                    print_test("Admin deletes route", True, "Route deleted and GET returns 404")
+                else:
+                    print_test("Admin deletes route", False, f"Route deleted but GET returned {get_resp.status_code}")
+            else:
+                print_test("Admin deletes route", False, f"Expected ok:true, got: {data}")
+        else:
+            print_test("Admin deletes route", False, f"Status {resp.status_code}: {resp.text}")
+    except Exception as e:
+        print_test("Admin deletes route", False, f"Exception: {e}")
+
 def main():
     print("\n" + "=" * 60)
     print("Honda Babel Executive Touring Dashboard - Backend API Tests")
     print("=" * 60 + "\n")
     
     # Run all tests in order
+    # Auth tests
     test_auth_login()
     test_auth_me()
     test_auth_logout()
+    
+    # Asset tests (regression)
     test_assets_get()
     test_assets_stats()
     test_assets_create()
@@ -701,6 +1270,14 @@ def main():
     test_upload()
     test_export()
     test_import()
+    
+    # Routes tests (new feature)
+    test_routes_get()
+    test_routes_create()
+    test_routes_get_by_id()
+    test_routes_update()
+    test_routes_coverage()
+    test_routes_delete()
     
     print("\n" + "=" * 60)
     print("All tests completed!")

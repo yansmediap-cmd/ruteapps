@@ -7,6 +7,7 @@ import { SEED_ASSETS } from '@/lib/seed-data'
 import Papa from 'papaparse'
 import { writeFile, mkdir } from 'fs/promises'
 import path from 'path'
+import { minDistanceToRouteKm, routeLengthKm } from '@/lib/distance'
 
 let client
 let db
@@ -64,6 +65,37 @@ async function ensureSeed(db) {
       updated_at: new Date(),
     }))
     await db.collection('assets').insertMany(docs)
+  }
+  const routeCount = await db.collection('routes').countDocuments()
+  if (routeCount === 0) {
+    await db.collection('routes').insertMany([
+      {
+        id: uuidv4(),
+        name: 'North Coast Heritage Tour',
+        description: 'Rute touring eksekutif dari Bandara H.A.S Hanandjoeddin menuju pantai-pantai ikonik Belitung utara (Laskar Pelangi).',
+        points: [
+          { lat: -2.7458, lng: 107.7549, label: 'Bandara H.A.S Hanandjoeddin' },
+          { lat: -2.7459, lng: 107.6512, label: 'Tanjung Pandan Kota' },
+          { lat: -2.5708, lng: 107.6889, label: 'Pantai Tanjung Kelayang' },
+          { lat: -2.5582, lng: 107.7064, label: 'Pantai Tanjung Tinggi' },
+          { lat: -2.6189, lng: 107.6675, label: 'Sijuk' },
+        ],
+        created_at: new Date(),
+        updated_at: new Date(),
+      },
+      {
+        id: uuidv4(),
+        name: 'East Belitung Beach Tour',
+        description: 'Rute touring melintasi pesisir timur Belitung dari Tanjung Pandan menuju Manggar dan Pantai Burung Mandi.',
+        points: [
+          { lat: -2.7459, lng: 107.6512, label: 'Tanjung Pandan' },
+          { lat: -2.8853, lng: 108.2748, label: 'Manggar Kota' },
+          { lat: -2.8267, lng: 108.2456, label: 'Pantai Burung Mandi' },
+        ],
+        created_at: new Date(),
+        updated_at: new Date(),
+      },
+    ])
   }
 }
 
@@ -295,6 +327,114 @@ async function handleRoute(request, { params }) {
 
     if (route === '/' && method === 'GET') {
       return handleCORS(NextResponse.json({ message: 'Honda Babel API', version: '1.0.0' }))
+    }
+
+    // ===== ROUTES (Touring Planner) =====
+    if (route === '/routes' && method === 'GET') {
+      const u = getUser(request)
+      if (!u) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      const routes = await db.collection('routes').find({}).sort({ created_at: -1 }).toArray()
+      const cleaned = routes.map(r => {
+        const { _id, ...rest } = r
+        return { ...rest, length_km: routeLengthKm(rest.points || []) }
+      })
+      return handleCORS(NextResponse.json({ routes: cleaned }))
+    }
+
+    if (route === '/routes' && method === 'POST') {
+      const u = getUser(request)
+      if (!u || u.role !== 'admin') return handleCORS(NextResponse.json({ error: 'Admin only' }, { status: 403 }))
+      const body = await request.json()
+      if (!body.name?.trim()) {
+        return handleCORS(NextResponse.json({ error: 'Nama rute wajib diisi' }, { status: 400 }))
+      }
+      const sanitized = (body.points || [])
+        .filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
+        .map(p => ({ lat: p.lat, lng: p.lng, label: p.label || '' }))
+      const doc = {
+        id: uuidv4(),
+        name: body.name.trim(),
+        description: body.description || '',
+        points: sanitized,
+        created_at: new Date(),
+        updated_at: new Date(),
+      }
+      await db.collection('routes').insertOne(doc)
+      const { _id, ...rest } = doc
+      return handleCORS(NextResponse.json({ route: { ...rest, length_km: routeLengthKm(sanitized) } }))
+    }
+
+    // /routes/:id/coverage
+    if (pathArr[0] === 'routes' && pathArr.length === 3 && pathArr[2] === 'coverage' && method === 'GET') {
+      const u = getUser(request)
+      if (!u) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      const r = await db.collection('routes').findOne({ id: pathArr[1] })
+      if (!r) return handleCORS(NextResponse.json({ error: 'Route not found' }, { status: 404 }))
+      const url = new URL(request.url)
+      const radiusKm = parseFloat(url.searchParams.get('radius_km') || '1')
+      const assets = await db.collection('assets').find({}).toArray()
+      const covered = []
+      const byType = {}
+      const byStatus = {}
+      for (const a of assets) {
+        const dist = minDistanceToRouteKm({ lat: a.latitude, lng: a.longitude }, r.points || [])
+        if (dist <= radiusKm) {
+          const { _id, ...rest } = a
+          covered.push({ ...rest, distance_km: Number(dist.toFixed(3)) })
+          byType[a.type] = (byType[a.type] || 0) + 1
+          byStatus[a.status] = (byStatus[a.status] || 0) + 1
+        }
+      }
+      return handleCORS(NextResponse.json({
+        route_id: r.id,
+        radius_km: radiusKm,
+        total: covered.length,
+        byType,
+        byStatus,
+        assets: covered,
+      }))
+    }
+
+    // /routes/:id (GET, PUT, DELETE)
+    if (pathArr[0] === 'routes' && pathArr.length === 2) {
+      const id = pathArr[1]
+      if (method === 'GET') {
+        const u = getUser(request)
+        if (!u) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+        const r = await db.collection('routes').findOne({ id })
+        if (!r) return handleCORS(NextResponse.json({ error: 'Not found' }, { status: 404 }))
+        const { _id, ...rest } = r
+        return handleCORS(NextResponse.json({ route: { ...rest, length_km: routeLengthKm(rest.points || []) } }))
+      }
+      if (method === 'PUT') {
+        const u = getUser(request)
+        if (!u || u.role !== 'admin') return handleCORS(NextResponse.json({ error: 'Admin only' }, { status: 403 }))
+        const body = await request.json()
+        const update = { updated_at: new Date() }
+        if (body.name !== undefined) {
+          if (!body.name?.trim()) return handleCORS(NextResponse.json({ error: 'Nama rute wajib diisi' }, { status: 400 }))
+          update.name = body.name.trim()
+        }
+        if (body.description !== undefined) update.description = body.description
+        if (body.points !== undefined) {
+          update.points = (body.points || [])
+            .filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
+            .map(p => ({ lat: p.lat, lng: p.lng, label: p.label || '' }))
+        }
+        const result = await db.collection('routes').findOneAndUpdate(
+          { id }, { $set: update }, { returnDocument: 'after' }
+        )
+        if (!result) return handleCORS(NextResponse.json({ error: 'Not found' }, { status: 404 }))
+        const { _id, ...rest } = result
+        return handleCORS(NextResponse.json({ route: { ...rest, length_km: routeLengthKm(rest.points || []) } }))
+      }
+      if (method === 'DELETE') {
+        const u = getUser(request)
+        if (!u || u.role !== 'admin') return handleCORS(NextResponse.json({ error: 'Admin only' }, { status: 403 }))
+        const res = await db.collection('routes').deleteOne({ id })
+        if (res.deletedCount === 0) return handleCORS(NextResponse.json({ error: 'Not found' }, { status: 404 }))
+        return handleCORS(NextResponse.json({ ok: true }))
+      }
     }
 
     return handleCORS(NextResponse.json({ error: `Route ${route} not found` }, { status: 404 }))
