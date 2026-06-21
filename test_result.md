@@ -1,0 +1,284 @@
+#====================================================================================================
+# START - Testing Protocol - DO NOT EDIT OR REMOVE THIS SECTION
+#====================================================================================================
+
+# THIS SECTION CONTAINS CRITICAL TESTING INSTRUCTIONS FOR BOTH AGENTS
+# BOTH MAIN_AGENT AND TESTING_AGENT MUST PRESERVE THIS ENTIRE BLOCK
+
+# Communication Protocol:
+# If the `testing_agent` is available, main agent should delegate all testing tasks to it.
+#
+# You have access to a file called `test_result.md`. This file contains the complete testing state
+# and history, and is the primary means of communication between main and the testing agent.
+#
+# Main and testing agents must follow this exact format to maintain testing data. 
+# The testing data must be entered in yaml format Below is the data structure:
+# 
+## user_problem_statement: {problem_statement}
+## backend:
+##   - task: "Task name"
+##     implemented: true
+##     working: true  # or false or "NA"
+##     file: "file_path.py"
+##     stuck_count: 0
+##     priority: "high"  # or "medium" or "low"
+##     needs_retesting: false
+##     status_history:
+##         -working: true  # or false or "NA"
+##         -agent: "main"  # or "testing" or "user"
+##         -comment: "Detailed comment about status"
+##
+## frontend:
+##   - task: "Task name"
+##     implemented: true
+##     working: true  # or false or "NA"
+##     file: "file_path.js"
+##     stuck_count: 0
+##     priority: "high"  # or "medium" or "low"
+##     needs_retesting: false
+##     status_history:
+##         -working: true  # or false or "NA"
+##         -agent: "main"  # or "testing" or "user"
+##         -comment: "Detailed comment about status"
+##
+## metadata:
+##   created_by: "main_agent"
+##   version: "1.0"
+##   test_sequence: 0
+##   run_ui: false
+##
+## test_plan:
+##   current_focus:
+##     - "Task name 1"
+##     - "Task name 2"
+##   stuck_tasks:
+##     - "Task name with persistent issues"
+##   test_all: false
+##   test_priority: "high_first"  # or "sequential" or "stuck_first"
+##
+## agent_communication:
+##     -agent: "main"  # or "testing" or "user"
+##     -message: "Communication message between agents"
+
+# Protocol Guidelines for Main agent
+#
+# 1. Update Test Result File Before Testing:
+#    - Main agent must always update the `test_result.md` file before calling the testing agent
+#    - Add implementation details to the status_history
+#    - Set `needs_retesting` to true for tasks that need testing
+#    - Update the `test_plan` section to guide testing priorities
+#    - Add a message to `agent_communication` explaining what you've done
+#
+# 2. Incorporate User Feedback:
+#    - When a user provides feedback that something is or isn't working, add this information to the relevant task's status_history
+#    - Update the working status based on user feedback
+#    - If a user reports an issue with a task that was marked as working, increment the stuck_count
+#    - Whenever user reports issue in the app, if we have testing agent and task_result.md file so find the appropriate task for that and append in status_history of that task to contain the user concern and problem as well 
+#
+# 3. Track Stuck Tasks:
+#    - Monitor which tasks have high stuck_count values or where you are fixing same issue again and again, analyze that when you read task_result.md
+#    - For persistent issues, use websearch tool to find solutions
+#    - Pay special attention to tasks in the stuck_tasks list
+#    - When you fix an issue with a stuck task, don't reset the stuck_count until the testing agent confirms it's working
+#
+# 4. Provide Context to Testing Agent:
+#    - When calling the testing agent, provide clear instructions about:
+#      - Which tasks need testing (reference the test_plan)
+#      - Any authentication details or configuration needed
+#      - Specific test scenarios to focus on
+#      - Any known issues or edge cases to verify
+#
+# 5. Call the testing agent with specific instructions referring to test_result.md
+#
+# IMPORTANT: Main agent must ALWAYS update test_result.md BEFORE calling the testing agent, as it relies on this file to understand what to test next.
+
+#====================================================================================================
+# END - Testing Protocol - DO NOT EDIT OR REMOVE THIS SECTION
+#====================================================================================================
+
+
+
+#====================================================================================================
+# Testing Data - Main Agent and testing sub agent both should log testing data below this section
+#====================================================================================================
+
+user_problem_statement: |
+  Honda Babel Executive Touring Dashboard - interactive OpenStreetMap dashboard
+  untuk visualisasi asset branding Honda di Pulau Belitung. Role-based (admin/viewer),
+  asset CRUD, photo upload, layer filters, marker clustering, CSV import/export.
+  Adapted: Supabase -> MongoDB + custom JWT auth + local file storage (per user choice 1b+2a).
+
+backend:
+  - task: "Auth: login / logout / me with JWT cookie"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "POST /api/auth/login (bcrypt verify, sets hb_session httpOnly cookie). GET /api/auth/me returns { user }. POST /api/auth/logout clears cookie. Seeded admin@honda-babel.com/admin123 and viewer@honda-babel.com/viewer123 on first run."
+        - working: true
+          agent: "testing"
+          comment: "✅ All 7 auth tests passed: (1) Admin login returns 200 with user object (role:admin) and sets hb_session cookie. (2) Viewer login returns 200 with role:viewer. (3) Wrong password returns 401 with error message. (4) Missing fields returns 400. (5) GET /auth/me with cookie returns user object. (6) GET /auth/me without cookie returns {user:null}. (7) POST /auth/logout clears cookie and subsequent /auth/me returns null. No _id or password fields in responses."
+
+  - task: "Assets CRUD with role gating"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "GET /api/assets (auth, supports ?search=&types=a,b&status=). POST/PUT/DELETE /api/assets[/:id] admin only. UUID ids. Returns assets without _id/password."
+        - working: true
+          agent: "testing"
+          comment: "✅ All 15 CRUD tests passed: (1) GET /assets without auth returns 401. (2) GET /assets with auth returns 30 assets without _id/password. (3) ?search=billboard returns 5 matching assets. (4) ?types=billboard,neonbox returns 9 filtered assets. (5) ?status=active returns 26 active assets. (6) Viewer POST returns 403. (7) Admin POST creates asset with UUID, verified via GET. (8) GET /assets/{id} returns asset. (9) GET non-existing returns 404. (10) Viewer PUT returns 403. (11) Admin PUT updates asset and changes updated_at. (12) Viewer DELETE returns 403. (13) Admin DELETE removes asset, subsequent GET returns 404. All role gating working correctly."
+
+  - task: "Asset stats endpoint"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "GET /api/assets/stats -> { total, byType, byStatus } for executive summary panel."
+        - working: true
+          agent: "testing"
+          comment: "✅ Stats endpoint test passed: Returns {total:30, byType:{billboard,neonbox,umbul_umbul,dealer,ahass,pos,restaurant,hotel,tourism}, byStatus:{active,maintenance,damaged,expired}}. All expected type keys present (billboard, neonbox, dealer, ahass, tourism). Total >= 30 as required."
+
+  - task: "Seed 30 assets + 2 users on first run"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js, /app/lib/seed-data.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "ensureSeed() runs on every request; verified via curl: 30 assets, 5 billboards, 4 neonbox, 4 umbul_umbul, 2 dealer, 3 ahass, 5 tourism, 2 pos, 3 restaurant, 2 hotel."
+
+  - task: "Photo upload (multipart -> /public/uploads)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "POST /api/upload admin only; writes UUID-named file to /app/public/uploads, returns { url }."
+        - working: true
+          agent: "testing"
+          comment: "✅ Upload tests passed: (1) Viewer POST returns 403. (2) Admin POST with multipart PNG file returns 200 with {url:'/uploads/{uuid}.png'}. File saved with UUID filename and correct extension."
+
+  - task: "CSV import / export"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "GET /api/assets/export returns CSV file. POST /api/assets/import accepts { csv } JSON body, parses & inserts."
+        - working: true
+          agent: "testing"
+          comment: "✅ CSV tests passed: (1) GET /assets/export without auth returns 401. (2) With auth returns text/csv with 31 lines (1 header + 30 data rows). (3) Viewer POST /assets/import returns 403. (4) Admin POST with 2-row CSV returns {inserted:2}, verified rows appear in database with correct IDs (test-import-1, test-import-2). Roundtrip export/import working correctly."
+
+frontend:
+  - task: "Login page + protected routes"
+    implemented: true
+    working: true
+    file: "/app/app/login/page.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Verified via screenshot: admin login flows to dashboard. Default creds shown on card."
+
+  - task: "Main dashboard: map + sidebar + summary panel"
+    implemented: true
+    working: true
+    file: "/app/app/page.js, /app/components/MapView.jsx, /app/components/SummaryPanel.jsx, /app/components/SidebarNav.jsx, /app/components/FilterPanel.jsx, /app/components/AssetDrawer.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Screenshot confirms Belitung map with clusters (6,3,13,2,5), filter panel, executive summary (30/26/1/1 + per-type bars), search bar, sidebar. Fixed 'Map container is already initialized' by disabling reactStrictMode in next.config.js."
+
+  - task: "Asset management page (admin) with CRUD + map picker + CSV"
+    implemented: true
+    working: true
+    file: "/app/app/assets/page.js, /app/components/AssetFormDialog.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Screenshot confirms data table with all 30 assets, type/status badges, action buttons. Add Asset dialog opens with embedded map picker that supports click-to-set coordinates."
+
+metadata:
+  created_by: "main_agent"
+  version: "1.0"
+  test_sequence: 1
+  run_ui: false
+
+test_plan:
+  current_focus:
+    - "Auth: login / logout / me with JWT cookie"
+    - "Assets CRUD with role gating"
+    - "Asset stats endpoint"
+    - "Photo upload (multipart -> /public/uploads)"
+    - "CSV import / export"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+    - agent: "main"
+      message: |
+        MVP complete. Adapted stack from Supabase -> MongoDB + custom JWT (httpOnly cookie) + local file storage,
+        per user choice (1b + 2a). Seed runs automatically on first request: 30 Belitung assets + 2 users.
+        Default creds: admin@honda-babel.com / admin123 and viewer@honda-babel.com / viewer123.
+        Frontend verified visually (login + dashboard map with clusters + asset table + add asset map picker).
+        Please backend-test all endpoints: auth flow (login/me/logout), assets CRUD with role gating
+        (viewer should be 403 on POST/PUT/DELETE), filters/search query params, stats shape, upload (PNG),
+        CSV export/import roundtrip. Cookie name is `hb_session`. All routes prefixed with /api.
+    - agent: "testing"
+      message: |
+        ✅ Backend testing complete - ALL 32 TESTS PASSED (100% success rate).
+        
+        Tested via backend_test.py against https://brand-coverage-hub.preview.emergentagent.com/api:
+        
+        ✅ Auth (7 tests): Login (admin/viewer), wrong password (401), missing fields (400), /me with/without cookie, logout with cookie clearing
+        ✅ Assets CRUD (15 tests): GET with auth/filters (search, types, status), POST/PUT/DELETE with role gating (viewer 403, admin success), 404 handling
+        ✅ Stats (1 test): Returns correct structure with total=30, byType with all expected keys, byStatus
+        ✅ Upload (2 tests): Viewer 403, admin success with UUID filename
+        ✅ CSV (7 tests): Export auth required, CSV format with 31 lines, import viewer 403, admin success with 2 rows verified in DB
+        
+        Key validations confirmed:
+        - All responses exclude MongoDB _id and password fields ✅
+        - All IDs are UUIDs (no ObjectIDs) ✅
+        - Role-based access control working (admin vs viewer) ✅
+        - Cookie authentication (hb_session) working correctly ✅
+        - Query filters (search, types, status) working ✅
+        - File upload with UUID naming working ✅
+        - CSV roundtrip (export/import) working ✅
+        
+        No critical issues found. Backend API is production-ready.
