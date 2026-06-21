@@ -513,15 +513,27 @@ def test_assets_delete():
         print_test("Admin deletes asset", False, f"Exception: {e}")
 
 def test_upload():
-    """Test 10: POST /api/upload"""
+    """Test 10: POST /api/upload (with new validation rules)"""
     print("=" * 60)
-    print("TEST 10: POST /api/upload")
+    print("TEST 10: POST /api/upload (NEW VALIDATION TESTS)")
     print("=" * 60)
     
     # Create a small PNG file (1x1 transparent PNG)
     png_data = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82'
     
-    # Test 10a: Viewer cannot upload -> 403
+    # Test 10a: No cookie -> 403
+    try:
+        files = {'file': ('test.png', io.BytesIO(png_data), 'image/png')}
+        resp = requests.post(f"{BASE_URL}/upload", files=files)
+        
+        if resp.status_code == 403:
+            print_test("Upload without cookie returns 403", True)
+        else:
+            print_test("Upload without cookie returns 403", False, f"Expected 403, got {resp.status_code}")
+    except Exception as e:
+        print_test("Upload without cookie returns 403", False, f"Exception: {e}")
+    
+    # Test 10b: Viewer cannot upload -> 403
     try:
         files = {'file': ('test.png', io.BytesIO(png_data), 'image/png')}
         resp = viewer_session.post(f"{BASE_URL}/upload", files=files)
@@ -533,7 +545,7 @@ def test_upload():
     except Exception as e:
         print_test("Viewer cannot upload (403)", False, f"Exception: {e}")
     
-    # Test 10b: Admin can upload
+    # Test 10c: Admin uploads valid PNG <5MB -> 200
     try:
         files = {'file': ('test.png', io.BytesIO(png_data), 'image/png')}
         resp = admin_session.post(f"{BASE_URL}/upload", files=files)
@@ -541,14 +553,50 @@ def test_upload():
         if resp.status_code == 200:
             data = resp.json()
             if "url" in data and data["url"].startswith("/uploads/") and data["url"].endswith(".png"):
-                # Try to verify file exists (may not be accessible via HTTP)
-                print_test("Admin uploads file", True, f"File uploaded: {data['url']}")
+                print_test("Admin uploads valid PNG <5MB", True, f"File uploaded: {data['url']}")
             else:
-                print_test("Admin uploads file", False, f"Invalid response: {data}")
+                print_test("Admin uploads valid PNG <5MB", False, f"Invalid response: {data}")
         else:
-            print_test("Admin uploads file", False, f"Status {resp.status_code}: {resp.text}")
+            print_test("Admin uploads valid PNG <5MB", False, f"Status {resp.status_code}: {resp.text}")
     except Exception as e:
-        print_test("Admin uploads file", False, f"Exception: {e}")
+        print_test("Admin uploads valid PNG <5MB", False, f"Exception: {e}")
+    
+    # Test 10d: Admin uploads file >5MB -> 400 with "5MB" in error
+    try:
+        # Create a 6MB file (6 * 1024 * 1024 bytes)
+        large_file_data = png_data + (b'\x00' * (6 * 1024 * 1024))
+        files = {'file': ('large.png', io.BytesIO(large_file_data), 'image/png')}
+        resp = admin_session.post(f"{BASE_URL}/upload", files=files)
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            error_msg = data.get("error", "")
+            if "5MB" in error_msg or "5 MB" in error_msg:
+                print_test("Admin uploads file >5MB returns 400", True, f"Error: {error_msg}")
+            else:
+                print_test("Admin uploads file >5MB returns 400", False, f"Error doesn't mention 5MB: {error_msg}")
+        else:
+            print_test("Admin uploads file >5MB returns 400", False, f"Expected 400, got {resp.status_code}")
+    except Exception as e:
+        print_test("Admin uploads file >5MB returns 400", False, f"Exception: {e}")
+    
+    # Test 10e: Admin uploads non-image mime type -> 400 with "Tipe file tidak didukung"
+    try:
+        text_data = b'This is a plain text file, not an image'
+        files = {'file': ('test.txt', io.BytesIO(text_data), 'text/plain')}
+        resp = admin_session.post(f"{BASE_URL}/upload", files=files)
+        
+        if resp.status_code == 400:
+            data = resp.json()
+            error_msg = data.get("error", "")
+            if "Tipe file tidak didukung" in error_msg or "tidak didukung" in error_msg:
+                print_test("Admin uploads non-image mime returns 400", True, f"Error: {error_msg}")
+            else:
+                print_test("Admin uploads non-image mime returns 400", False, f"Error doesn't mention unsupported type: {error_msg}")
+        else:
+            print_test("Admin uploads non-image mime returns 400", False, f"Expected 400, got {resp.status_code}")
+    except Exception as e:
+        print_test("Admin uploads non-image mime returns 400", False, f"Exception: {e}")
 
 def test_export():
     """Test 11: GET /api/assets/export"""

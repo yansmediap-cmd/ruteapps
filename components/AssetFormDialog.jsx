@@ -51,6 +51,18 @@ export default function AssetFormDialog({ open, onOpenChange, initial, onSaved }
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
+    // Client-side validation
+    const allowedMime = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+    if (!allowedMime.includes(file.type)) {
+      toast.error('Format file tidak didukung. Gunakan JPG/PNG/WEBP/GIF')
+      e.target.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(`Ukuran file maksimal 5MB (file ${(file.size/1024/1024).toFixed(1)}MB)`)
+      e.target.value = ''
+      return
+    }
     setUploading(true)
     try {
       const fd = new FormData()
@@ -61,15 +73,20 @@ export default function AssetFormDialog({ open, onOpenChange, initial, onSaved }
       setForm(f => ({ ...f, photo_url: data.url }))
       toast.success('Foto berhasil diupload')
     } catch (err) {
-      toast.error(err.message)
+      toast.error(err.message || 'Upload gagal')
     } finally {
       setUploading(false)
+      e.target.value = ''
     }
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!form.name) { toast.error('Nama asset wajib diisi'); return }
+    if (!form.name?.trim()) { toast.error('Nama asset wajib diisi'); return }
+    const lat = parseFloat(form.latitude)
+    const lng = parseFloat(form.longitude)
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) { toast.error('Latitude tidak valid (-90 sampai 90)'); return }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) { toast.error('Longitude tidak valid (-180 sampai 180)'); return }
     setSaving(true)
     try {
       const url = editing ? `/api/assets/${initial.id}` : '/api/assets'
@@ -77,15 +94,15 @@ export default function AssetFormDialog({ open, onOpenChange, initial, onSaved }
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
+        body: JSON.stringify({ ...form, latitude: lat, longitude: lng })
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error)
+      if (!res.ok) throw new Error(data.error || 'Save gagal')
       toast.success(editing ? 'Asset diperbarui' : 'Asset ditambahkan')
       onSaved?.(data.asset)
       onOpenChange(false)
     } catch (err) {
-      toast.error(err.message)
+      toast.error(err.message || 'Gagal menyimpan')
     } finally {
       setSaving(false)
     }
@@ -165,11 +182,11 @@ export default function AssetFormDialog({ open, onOpenChange, initial, onSaved }
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs text-zinc-500">Latitude</Label>
-                <Input type="number" step="any" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: parseFloat(e.target.value) })} className="bg-zinc-900 border-zinc-800 font-mono text-sm" />
+                <Input type="number" step="any" min="-90" max="90" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value === '' ? '' : parseFloat(e.target.value) })} className="bg-zinc-900 border-zinc-800 font-mono text-sm" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-zinc-500">Longitude</Label>
-                <Input type="number" step="any" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: parseFloat(e.target.value) })} className="bg-zinc-900 border-zinc-800 font-mono text-sm" />
+                <Input type="number" step="any" min="-180" max="180" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value === '' ? '' : parseFloat(e.target.value) })} className="bg-zinc-900 border-zinc-800 font-mono text-sm" />
               </div>
             </div>
           </div>

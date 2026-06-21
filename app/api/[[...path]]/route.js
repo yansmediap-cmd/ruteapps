@@ -272,9 +272,20 @@ async function handleRoute(request, { params }) {
       const formData = await request.formData()
       const file = formData.get('file')
       if (!file) return handleCORS(NextResponse.json({ error: 'No file' }, { status: 400 }))
+      // Validate mime type
+      const allowedMime = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+      if (file.type && !allowedMime.includes(file.type)) {
+        return handleCORS(NextResponse.json({ error: `Tipe file tidak didukung. Hanya: ${allowedMime.join(', ')}` }, { status: 400 }))
+      }
+      // Validate size <= 5MB
+      const MAX = 5 * 1024 * 1024
+      if (file.size && file.size > MAX) {
+        return handleCORS(NextResponse.json({ error: `Ukuran file maksimal 5MB (file Anda ${(file.size / 1024 / 1024).toFixed(1)}MB)` }, { status: 400 }))
+      }
       const bytes = await file.arrayBuffer()
       const buffer = Buffer.from(bytes)
-      const ext = (file.name || 'photo.jpg').split('.').pop().toLowerCase()
+      const rawExt = (file.name || 'photo.jpg').split('.').pop().toLowerCase()
+      const ext = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(rawExt) ? rawExt : 'jpg'
       const filename = `${uuidv4()}.${ext}`
       const uploadDir = path.join(process.cwd(), 'public', 'uploads')
       await mkdir(uploadDir, { recursive: true })

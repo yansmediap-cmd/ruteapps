@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import SidebarNav from '@/components/SidebarNav'
+import SidebarNav, { NavInner } from '@/components/SidebarNav'
 import AssetFormDialog from '@/components/AssetFormDialog'
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -12,7 +13,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog'
 import { ASSET_TYPES, STATUSES, getTypeMeta, getStatusMeta } from '@/lib/constants'
 import { toast } from 'sonner'
-import { Plus, Search, Edit, Trash2, Download, Upload, Loader2, Database } from 'lucide-react'
+import { Plus, Search, Edit, Trash2, Download, Upload, Loader2, Database, Menu } from 'lucide-react'
 
 export default function AssetsPage() {
   const router = useRouter()
@@ -25,6 +26,7 @@ export default function AssetsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editAsset, setEditAsset] = useState(null)
   const [deleteId, setDeleteId] = useState(null)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const fileInputRef = useRef(null)
 
   useEffect(() => {
@@ -98,59 +100,73 @@ export default function AssetsPage() {
     <div className="flex h-screen bg-[#0a0a0b]">
       <SidebarNav user={user} />
 
-      <main className="flex-1 overflow-y-auto">
+      {/* Mobile sidebar drawer */}
+      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <SheetContent side="left" className="w-64 p-0 bg-[#0c0c0e] border-zinc-900 text-white">
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
+          <SheetDescription className="sr-only">Main menu</SheetDescription>
+          <NavInner user={user} onNavigate={() => setMobileNavOpen(false)} />
+        </SheetContent>
+      </Sheet>
+
+      <main className="flex-1 overflow-y-auto min-w-0">
         {/* Header */}
-        <div className="sticky top-0 z-10 bg-[#0a0a0b]/95 backdrop-blur-xl border-b border-zinc-900 px-8 py-5">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Database className="w-5 h-5 text-red-500" />
-                <h1 className="text-2xl font-bold text-white">Asset Management</h1>
+        <div className="sticky top-0 z-10 bg-[#0a0a0b]/95 backdrop-blur-xl border-b border-zinc-900 px-4 md:px-8 py-5">
+          <div className="flex items-center justify-between mb-4 gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button onClick={() => setMobileNavOpen(true)} aria-label="Open menu" className="md:hidden shrink-0 w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+                <Menu className="w-5 h-5 text-white" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <Database className="w-5 h-5 text-red-500 shrink-0" />
+                  <h1 className="text-xl md:text-2xl font-bold text-white truncate">Asset Management</h1>
+                </div>
+                <p className="text-xs md:text-sm text-zinc-500 hidden sm:block">Kelola seluruh asset branding Honda di Pulau Belitung</p>
               </div>
-              <p className="text-sm text-zinc-500">Kelola seluruh asset branding Honda di Pulau Belitung</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <input type="file" ref={fileInputRef} accept=".csv" onChange={handleImport} className="hidden" />
-              <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900">
+              <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900 hidden sm:inline-flex">
                 <Upload className="w-4 h-4 mr-2" /> Import CSV
               </Button>
-              <Button variant="outline" onClick={handleExport} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900">
+              <Button variant="outline" onClick={handleExport} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900 hidden sm:inline-flex">
                 <Download className="w-4 h-4 mr-2" /> Export CSV
               </Button>
               <Button onClick={() => { setEditAsset(null); setDialogOpen(true) }} className="bg-red-600 hover:bg-red-700">
-                <Plus className="w-4 h-4 mr-2" /> Add Asset
+                <Plus className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Add Asset</span>
               </Button>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="relative flex-1 max-w-md">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
               <Input placeholder="Search assets..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 bg-zinc-950 border-zinc-800" />
             </div>
             <Select value={filterType} onValueChange={setFilterType}>
-              <SelectTrigger className="w-44 bg-zinc-950 border-zinc-800"><SelectValue placeholder="All Types" /></SelectTrigger>
+              <SelectTrigger className="w-36 md:w-44 bg-zinc-950 border-zinc-800"><SelectValue placeholder="All Types" /></SelectTrigger>
               <SelectContent className="bg-zinc-900 border-zinc-800 text-white">
                 <SelectItem value="all">All Types</SelectItem>
                 {ASSET_TYPES.map(t => (<SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>))}
               </SelectContent>
             </Select>
             <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="w-40 bg-zinc-950 border-zinc-800"><SelectValue placeholder="All Status" /></SelectTrigger>
+              <SelectTrigger className="w-32 md:w-40 bg-zinc-950 border-zinc-800"><SelectValue placeholder="All Status" /></SelectTrigger>
               <SelectContent className="bg-zinc-900 border-zinc-800 text-white">
                 <SelectItem value="all">All Status</SelectItem>
                 {STATUSES.map(s => (<SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>))}
               </SelectContent>
             </Select>
-            <div className="text-sm text-zinc-500 ml-auto">
-              <span className="text-white font-bold">{filtered.length}</span> / {assets.length} assets
+            <div className="text-sm text-zinc-500 ml-auto whitespace-nowrap">
+              <span className="text-white font-bold">{filtered.length}</span> / {assets.length}
             </div>
           </div>
         </div>
 
         {/* Table */}
-        <div className="p-8">
-          <div className="rounded-xl border border-zinc-900 bg-[#0c0c0e] overflow-hidden">
+        <div className="p-4 md:p-8">
+          <div className="rounded-xl border border-zinc-900 bg-[#0c0c0e] overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow className="border-zinc-900 hover:bg-transparent">

@@ -65,12 +65,33 @@ function MapClickHandler({ onMapClick }) {
   return null
 }
 
+function SetViewOnChange({ center, zoom }) {
+  const map = useMap()
+  useEffect(() => {
+    if (center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
+      map.setView([center.lat, center.lng], zoom || map.getZoom(), { animate: false })
+    }
+  }, [center?.lat, center?.lng, zoom, map])
+  return null
+}
+
+function InvalidateOnMount() {
+  const map = useMap()
+  useEffect(() => {
+    const t = setTimeout(() => map.invalidateSize(), 200)
+    return () => clearTimeout(t)
+  }, [map])
+  return null
+}
+
 export default function MapView({ assets = [], onMarkerClick = () => {}, focusAsset, onMapClick, height = '100%', center, zoom, picker = false }) {
   const c = center || BELITUNG_CENTER
+  const safeLat = Number.isFinite(c.lat) ? c.lat : BELITUNG_CENTER.lat
+  const safeLng = Number.isFinite(c.lng) ? c.lng : BELITUNG_CENTER.lng
   return (
     <MapContainer
-      center={[c.lat, c.lng]}
-      zoom={zoom || c.zoom}
+      center={[safeLat, safeLng]}
+      zoom={zoom || c.zoom || BELITUNG_CENTER.zoom}
       scrollWheelZoom={true}
       style={{ height, width: '100%' }}
       zoomControl={true}
@@ -79,6 +100,8 @@ export default function MapView({ assets = [], onMarkerClick = () => {}, focusAs
         attribution='&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      <InvalidateOnMount />
+      {picker && <SetViewOnChange center={{ lat: safeLat, lng: safeLng }} zoom={zoom} />}
       {!picker && <MarkerLayer assets={assets} onMarkerClick={onMarkerClick} focusAsset={focusAsset} />}
       {picker && <MapClickHandler onMapClick={onMapClick} />}
       {picker && focusAsset && <PickerMarker pos={focusAsset} />}
