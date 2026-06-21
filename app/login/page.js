@@ -11,31 +11,48 @@ import { Loader2, ShieldCheck } from 'lucide-react'
 
 export default function LoginPage() {
   const router = useRouter()
-  const [email, setEmail] = useState('admin@honda-babel.com')
-  const [password, setPassword] = useState('admin123')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    fetch('/api/auth/me').then(r => r.json()).then(d => {
-      if (d.user) router.replace('/')
-    })
+    let active = true
+    fetch('/api/auth/me')
+      .then(r => r.ok ? r.json() : { user: null })
+      .then(d => {
+        if (active && d?.user) router.replace('/')
+      })
+      .catch((err) => {
+        if (process.env.NODE_ENV !== 'production') console.error('[LoginPage] auth check failed', err)
+      })
+    return () => { active = false }
   }, [router])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setLoading(true)
+    setError('')
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email: email.trim(), password })
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Login gagal')
-      toast.success(`Selamat datang, ${data.user.full_name}`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const message = data?.error || 'Email atau password salah'
+        setError(message)
+        toast.error(message)
+        return
+      }
+      toast.success(`Selamat datang, ${data?.user?.full_name || 'User'}`)
       router.replace('/')
     } catch (err) {
-      toast.error(err.message)
+      const message = 'Login gagal. Periksa koneksi server lalu coba lagi.'
+      if (process.env.NODE_ENV !== 'production') console.error('[LoginPage] login failed', err)
+      setError(message)
+      toast.error(message)
     } finally {
       setLoading(false)
     }
@@ -62,34 +79,31 @@ export default function LoginPage() {
             <div className="space-y-2">
               <Label htmlFor="email" className="text-zinc-300">Email</Label>
               <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required
+                autoComplete="email"
                 className="bg-zinc-900 border-zinc-800 text-white focus:ring-red-600 focus:border-red-600"
               />
             </div>
             <div className="space-y-2">
               <Label htmlFor="password" className="text-zinc-300">Password</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
+                autoComplete="current-password"
                 className="bg-zinc-900 border-zinc-800 text-white focus:ring-red-600 focus:border-red-600"
               />
             </div>
+            {error && (
+              <div
+                id="login-error"
+                role="alert"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-200"
+              >
+                {error}
+              </div>
+            )}
             <Button type="submit" disabled={loading} className="w-full bg-red-600 hover:bg-red-700 text-white font-semibold h-11">
               {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
               {loading ? 'Memverifikasi...' : 'Masuk Dashboard'}
             </Button>
           </form>
-
-          <div className="mt-6 pt-5 border-t border-zinc-800/80">
-            <p className="text-xs text-zinc-500 uppercase tracking-wider mb-3 font-semibold">Default Credentials</p>
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between text-zinc-400">
-                <span className="font-mono">admin@honda-babel.com</span>
-                <span className="font-mono text-red-400">admin123</span>
-              </div>
-              <div className="flex justify-between text-zinc-400">
-                <span className="font-mono">viewer@honda-babel.com</span>
-                <span className="font-mono text-blue-400">viewer123</span>
-              </div>
-            </div>
-          </div>
         </Card>
 
         <p className="text-center text-xs text-zinc-600 mt-6">

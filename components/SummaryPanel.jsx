@@ -1,16 +1,18 @@
 'use client'
 
-import { ASSET_TYPES, STATUSES, getTypeMeta } from '@/lib/constants'
+import { STATUSES } from '@/lib/constants'
+import { useAssetTypes } from '@/lib/useAssetTypes'
 import { TrendingUp, AlertTriangle, Activity, Layers } from 'lucide-react'
 
 function PanelInner({ stats }) {
+  const { types, activeTypes, getTypeMeta } = useAssetTypes()
   const headlineStats = [
     { label: 'Total Assets', value: stats.total, icon: Layers, color: 'text-white', bg: 'from-red-600/20 to-red-900/5', border: 'border-red-900/40' },
     { label: 'Active', value: stats.byStatus?.active || 0, icon: Activity, color: 'text-emerald-400', bg: 'from-emerald-600/15 to-emerald-900/5', border: 'border-emerald-900/40' },
     { label: 'Damaged', value: stats.byStatus?.damaged || 0, icon: AlertTriangle, color: 'text-red-400', bg: 'from-red-600/15 to-red-900/5', border: 'border-red-900/40' },
     { label: 'Expired', value: stats.byStatus?.expired || 0, icon: TrendingUp, color: 'text-zinc-400', bg: 'from-zinc-600/15 to-zinc-900/5', border: 'border-zinc-700/60' },
   ]
-  const primaryTypes = ['billboard', 'neonbox', 'umbul_umbul', 'dealer', 'ahass']
+  const primaryTypes = activeTypes.slice(0, 5).map(t => t.value)
 
   return (
     <div className="h-full overflow-y-auto">
@@ -62,7 +64,7 @@ function PanelInner({ stats }) {
         <div>
           <p className="text-[10px] text-zinc-500 uppercase tracking-widest font-bold mb-3">All Asset Types</p>
           <div className="grid grid-cols-2 gap-2">
-            {ASSET_TYPES.map(t => (
+            {types.map(t => (
               <div key={t.value} className="flex items-center justify-between p-2 rounded-md bg-zinc-900/50 border border-zinc-800/60">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ background: t.color }} />

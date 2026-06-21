@@ -2,11 +2,13 @@
 
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Badge } from '@/components/ui/badge'
-import { getTypeMeta, getStatusMeta } from '@/lib/constants'
+import { getStatusMeta } from '@/lib/constants'
+import { useAssetTypes } from '@/lib/useAssetTypes'
 import { MapPin, Building, Hash, Calendar, FileText, Image as ImageIcon } from 'lucide-react'
 import { format } from 'date-fns'
 
 export default function AssetDrawer({ asset, open, onOpenChange }) {
+  const { getTypeMeta } = useAssetTypes()
   if (!asset) return null
   const typeMeta = getTypeMeta(asset.type)
   const statusMeta = getStatusMeta(asset.status)
@@ -63,11 +65,11 @@ export default function AssetDrawer({ asset, open, onOpenChange }) {
 
           <div className="pt-2">
             <a
-              href={`https://www.openstreetmap.org/?mlat=${asset.latitude}&mlon=${asset.longitude}#map=17/${asset.latitude}/${asset.longitude}`}
+              href={`https://www.google.com/maps/search/?api=1&query=${asset.latitude},${asset.longitude}`}
               target="_blank" rel="noopener noreferrer"
               className="block text-center text-xs text-red-400 hover:text-red-300 font-semibold py-2 border border-red-900/40 rounded-lg hover:bg-red-600/10 transition"
             >
-              View on OpenStreetMap →
+              View on Google Maps →
             </a>
           </div>
         </div>

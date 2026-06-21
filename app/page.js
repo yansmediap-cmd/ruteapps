@@ -11,8 +11,10 @@ import FilterPanel from '@/components/FilterPanel'
 import AssetDrawer from '@/components/AssetDrawer'
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
-import { ASSET_TYPES, getTypeMeta } from '@/lib/constants'
-import { Search, X, Loader2, Menu, BarChart3 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Search, X, Loader2, Menu, BarChart3, Route as RouteIcon, MapPin, Clock, Trash2, Eye, ToggleLeft, ToggleRight } from 'lucide-react'
+import { useAssetTypes } from '@/lib/useAssetTypes'
+import { getStoredActiveRouteId, setStoredActiveRouteId } from '@/lib/activeRoute'
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false, loading: () => (
   <div className="w-full h-full flex items-center justify-center bg-[#0a0a0b]">
@@ -26,7 +28,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false)
   const [assets, setAssets] = useState([])
   const [stats, setStats] = useState(null)
-  const [selectedTypes, setSelectedTypes] = useState(ASSET_TYPES.map(t => t.value))
+  const [selectedTypes, setSelectedTypes] = useState([])
   const [search, setSearch] = useState('')
   const [searchResults, setSearchResults] = useState([])
   const [showResults, setShowResults] = useState(false)
@@ -35,12 +37,14 @@ export default function App() {
   const [focusAsset, setFocusAsset] = useState(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false)
+  const assetTypeSelectionInitialized = useRef(false)
+  const { activeTypes } = useAssetTypes()
 
-  // Route touring state
   const [routes, setRoutes] = useState([])
   const [selectedRouteId, setSelectedRouteId] = useState(null)
   const [coverage, setCoverage] = useState(null)
   const [fitBoundsKey, setFitBoundsKey] = useState(0)
+  const [showActiveRoute, setShowActiveRoute] = useState(true)
 
   const activeRoute = useMemo(() => routes.find(r => r.id === selectedRouteId) || null, [routes, selectedRouteId])
   const coveredIds = useMemo(() => {
@@ -64,32 +68,74 @@ export default function App() {
 
   useEffect(() => {
     if (!authChecked) return
-    fetch('/api/assets').then(r => r.json()).then(d => setAssets(d.assets || [])).catch(() => setAssets([]))
-    fetch('/api/assets/stats').then(r => r.json()).then(d => setStats(d)).catch(() => setStats({ total: 0, byType: {}, byStatus: {} }))
-    fetch('/api/routes').then(r => r.json()).then(d => setRoutes(d.routes || [])).catch(() => setRoutes([]))
+    const storedRouteId = getStoredActiveRouteId()
+    setSelectedRouteId(storedRouteId)
+    fetch('/api/assets')
+      .then(r => r.ok ? r.json() : Promise.reject(new Error(`Assets API ${r.status}`)))
+      .then(d => setAssets(Array.isArray(d.assets) ? d.assets : []))
+      .catch((err) => { if (process.env.NODE_ENV !== 'production') console.error('[Dashboard] assets load failed', err); setAssets([]) })
+    fetch('/api/assets/stats')
+      .then(r => r.ok ? r.json() : Promise.reject(new Error(`Stats API ${r.status}`)))
+      .then(d => setStats(d || { total: 0, byType: {}, byStatus: {} }))
+      .catch((err) => { if (process.env.NODE_ENV !== 'production') console.error('[Dashboard] stats load failed', err); setStats({ total: 0, byType: {}, byStatus: {} }) })
+    fetch('/api/routes')
+      .then(r => r.ok ? r.json() : Promise.reject(new Error(`Routes API ${r.status}`)))
+      .then(d => setRoutes(Array.isArray(d.routes) ? d.routes : []))
+      .catch((err) => { if (process.env.NODE_ENV !== 'production') console.error('[Dashboard] routes load failed', err); setRoutes([]) })
   }, [authChecked])
+
+  useEffect(() => {
+    const syncActiveRoute = (event) => setSelectedRouteId(event.detail?.routeId || getStoredActiveRouteId())
+    if (typeof window === 'undefined') return
+    window.addEventListener('honda-babel-active-route-change', syncActiveRoute)
+    window.addEventListener('storage', syncActiveRoute)
+    return () => {
+      window.removeEventListener('honda-babel-active-route-change', syncActiveRoute)
+      window.removeEventListener('storage', syncActiveRoute)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!selectedRouteId || routes.length === 0) return
+    if (!routes.some(r => r.id === selectedRouteId)) {
+      if (process.env.NODE_ENV !== 'production') console.error('[Dashboard] Invalid activeRouteId cleared', selectedRouteId)
+      setStoredActiveRouteId(null)
+      setSelectedRouteId(null)
+    }
+  }, [routes, selectedRouteId])
 
   // Fetch coverage when route changes
   useEffect(() => {
     if (!selectedRouteId) { setCoverage(null); return }
-    fetch(`/api/routes/${selectedRouteId}/coverage?radius_km=1`)
+    fetch(`/api/routes/${selectedRouteId}/coverage?radius_km=0.5`)
       .then(r => r.json())
       .then(d => setCoverage(d))
       .catch(() => setCoverage(null))
     setFitBoundsKey(k => k + 1) // trigger fit bounds
   }, [selectedRouteId])
 
+  useEffect(() => {
+    if (!activeTypes.length) return
+    const activeValues = activeTypes.map(t => t.value)
+    if (!assetTypeSelectionInitialized.current) {
+      setSelectedTypes(activeValues)
+      assetTypeSelectionInitialized.current = true
+      return
+    }
+    setSelectedTypes(prev => prev.filter(type => activeValues.includes(type)))
+  }, [activeTypes])
+
   const filteredAssets = useMemo(() => {
-    return assets.filter(a => selectedTypes.includes(a.type))
+    return (Array.isArray(assets) ? assets : []).filter(a => a && selectedTypes.includes(a.type))
   }, [assets, selectedTypes])
 
   useEffect(() => {
     if (!search) { setSearchResults([]); setShowResults(false); return }
     const q = search.toLowerCase()
-    const results = assets.filter(a =>
-      a.name.toLowerCase().includes(q) ||
-      a.address?.toLowerCase().includes(q) ||
-      a.area?.toLowerCase().includes(q)
+    const results = (Array.isArray(assets) ? assets : []).filter(a =>
+      a?.name?.toLowerCase().includes(q) ||
+      a?.address?.toLowerCase().includes(q) ||
+      a?.area?.toLowerCase().includes(q)
     ).slice(0, 8)
     setSearchResults(results)
     setShowResults(true)
@@ -101,6 +147,7 @@ export default function App() {
   }, [])
 
   const pickFromSearch = (a) => {
+    if (!a) return
     setFocusAsset({ ...a, _ts: Date.now() })
     setSelectedAsset(a)
     setDrawerOpen(true)
@@ -108,11 +155,24 @@ export default function App() {
     setSearch(a.name)
   }
 
+  const handleActiveRouteChange = (routeId) => {
+    setStoredActiveRouteId(routeId)
+    setSelectedRouteId(routeId)
+    setShowActiveRoute(true)
+  }
+
+  const clearActiveRoute = () => {
+    setStoredActiveRouteId(null)
+    setSelectedRouteId(null)
+    setCoverage(null)
+  }
+
   if (!authChecked) {
     return <div className="min-h-screen flex items-center justify-center bg-[#0a0a0b]"><Loader2 className="w-8 h-8 text-red-500 animate-spin" /></div>
   }
 
   const routeActive = !!activeRoute
+  const displayRoute = routeActive && showActiveRoute
   const summaryToShow = routeActive ? (
     <RouteCoverageSummary route={activeRoute} coverage={coverage} />
   ) : (
@@ -164,16 +224,29 @@ export default function App() {
 
         {/* Route selector (top center) */}
         <div className="absolute top-3 md:top-4 left-1/2 -translate-x-1/2 z-[1000] mt-14 md:mt-0">
-          <RouteSelector routes={routes} selectedId={selectedRouteId} onChange={setSelectedRouteId} />
+          <RouteSelector routes={routes} selectedId={selectedRouteId} onChange={handleActiveRouteChange} />
         </div>
+
+        {routeActive && (
+          <button
+            onClick={() => setShowActiveRoute(v => !v)}
+            className="absolute top-[7.25rem] md:top-20 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 text-xs font-semibold text-white shadow-2xl"
+          >
+            {showActiveRoute ? <ToggleRight className="w-4 h-4 text-emerald-400" /> : <ToggleLeft className="w-4 h-4 text-zinc-500" />}
+            Tampilkan Rute Aktif {showActiveRoute ? 'ON' : 'OFF'}
+          </button>
+        )}
+
+        <ActiveRouteCard route={activeRoute} coverage={coverage} onDetail={() => router.push('/routes')} onClear={clearActiveRoute} />
 
         <MapView
           assets={filteredAssets}
           onMarkerClick={onMarkerClick}
           focusAsset={focusAsset}
-          routePoints={routeActive ? activeRoute.points : null}
-          coveredIds={coveredIds}
-          fitRouteBounds={routeActive}
+          routePoints={displayRoute ? activeRoute.points : null}
+          routeGeometry={displayRoute ? activeRoute.route_geometry : null}
+          coveredIds={displayRoute ? coveredIds : null}
+          fitRouteBounds={displayRoute}
           key={`map-${fitBoundsKey}`}
         />
 
@@ -183,7 +256,7 @@ export default function App() {
             <>
               <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
               <span className="text-xs text-zinc-300 font-medium whitespace-nowrap">
-                Route: <span className="text-white font-bold">{coverage?.total || 0}</span> assets dalam 1 km
+                Route: <span className="text-white font-bold">{coverage?.total || 0}</span> assets dalam 500 m
               </span>
             </>
           ) : (
@@ -213,6 +286,53 @@ export default function App() {
       </Sheet>
 
       <AssetDrawer asset={selectedAsset} open={drawerOpen} onOpenChange={setDrawerOpen} />
+    </div>
+  )
+}
+
+function ActiveRouteCard({ route, coverage, onDetail, onClear }) {
+  if (!route) return null
+
+  return (
+    <div className="hidden lg:block absolute left-6 top-24 z-[1000] w-80 rounded-2xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-amber-900/40 shadow-2xl overflow-hidden">
+      <div className="p-4 border-b border-zinc-900 bg-gradient-to-r from-amber-500/10 to-red-500/10">
+        <div className="flex items-center gap-2 mb-2">
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+          <p className="text-[10px] uppercase tracking-widest font-bold text-amber-300">Rute Aktif</p>
+        </div>
+        <h2 className="text-lg font-black text-white leading-tight line-clamp-2">{route.name}</h2>
+      </div>
+      <div className="p-4 space-y-3">
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-3">
+            <MapPin className="w-4 h-4 text-amber-400 mb-2" />
+            <p className="text-lg font-black text-white">{route.points?.length || 0}</p>
+            <p className="text-[10px] text-zinc-500">Titik</p>
+          </div>
+          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-3">
+            <RouteIcon className="w-4 h-4 text-blue-400 mb-2" />
+            <p className="text-lg font-black text-white">{(route.length_km || 0).toFixed(1)}</p>
+            <p className="text-[10px] text-zinc-500">KM</p>
+          </div>
+          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-3">
+            <Clock className="w-4 h-4 text-emerald-400 mb-2" />
+            <p className="text-sm font-black text-white truncate">{route.route_summary?.duration_text || '-'}</p>
+            <p className="text-[10px] text-zinc-500">Waktu</p>
+          </div>
+        </div>
+        <div className="rounded-xl bg-amber-500/10 border border-amber-900/30 p-3">
+          <p className="text-xs text-zinc-400">Coverage asset 500 m</p>
+          <p className="text-2xl font-black text-white">{coverage?.total ?? 0}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button onClick={onDetail} size="sm" className="flex-1 bg-amber-600 hover:bg-amber-700 text-xs">
+            <Eye className="w-3.5 h-3.5 mr-1" /> Lihat Detail Rute
+          </Button>
+          <Button onClick={onClear} size="sm" variant="outline" className="border-zinc-800 hover:bg-red-600/10 hover:text-red-400 text-xs">
+            <Trash2 className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -265,6 +385,8 @@ function MobileSearch({ search, setSearch, showResults, setShowResults, searchRe
 }
 
 function SearchResults({ results, onPick }) {
+  const { getTypeMeta } = useAssetTypes()
+
   return (
     <div className="absolute top-12 left-0 right-0 rounded-xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 shadow-2xl overflow-hidden max-h-80 overflow-y-auto">
       {results.map(a => {

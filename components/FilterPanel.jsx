@@ -1,18 +1,19 @@
 'use client'
 
 import { useState } from 'react'
-import { ASSET_TYPES } from '@/lib/constants'
+import { useAssetTypes } from '@/lib/useAssetTypes'
 import { ChevronDown, ChevronUp, Filter } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 
 export default function FilterPanel({ selectedTypes, onChange }) {
   const [open, setOpen] = useState(true)
+  const { activeTypes } = useAssetTypes()
 
   const toggle = (t) => {
     if (selectedTypes.includes(t)) onChange(selectedTypes.filter(x => x !== t))
     else onChange([...selectedTypes, t])
   }
-  const all = () => onChange(ASSET_TYPES.map(t => t.value))
+  const all = () => onChange(activeTypes.map(t => t.value))
   const none = () => onChange([])
 
   return (
@@ -21,7 +22,7 @@ export default function FilterPanel({ selectedTypes, onChange }) {
         <div className="flex items-center gap-2">
           <Filter className="w-4 h-4 text-red-500" />
           <span className="text-sm font-semibold text-white">Layer Filters</span>
-          <span className="text-xs text-zinc-500 ml-1">({selectedTypes.length}/{ASSET_TYPES.length})</span>
+          <span className="text-xs text-zinc-500 ml-1">({selectedTypes.length}/{activeTypes.length})</span>
         </div>
         {open ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
       </button>
@@ -33,7 +34,7 @@ export default function FilterPanel({ selectedTypes, onChange }) {
             <button onClick={none} className="text-[11px] text-zinc-400 hover:text-white font-semibold">Clear</button>
           </div>
           <div className="max-h-80 overflow-y-auto p-2">
-            {ASSET_TYPES.map(t => {
+            {activeTypes.map(t => {
               const checked = selectedTypes.includes(t.value)
               return (
                 <label key={t.value} className="flex items-center gap-2.5 px-2 py-2 rounded-md hover:bg-zinc-900 cursor-pointer transition">

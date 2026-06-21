@@ -11,9 +11,11 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog'
-import { ASSET_TYPES, STATUSES, getTypeMeta, getStatusMeta } from '@/lib/constants'
+import { STATUSES, getStatusMeta } from '@/lib/constants'
+import { useAssetTypes } from '@/lib/useAssetTypes'
+import AssetTypeManager from '@/components/AssetTypeManager'
 import { toast } from 'sonner'
-import { Plus, Search, Edit, Trash2, Download, Upload, Loader2, Database, Menu } from 'lucide-react'
+import { Plus, Search, Edit, Trash2, Download, Upload, Loader2, Database, Menu, RotateCcw, Tags } from 'lucide-react'
 
 export default function AssetsPage() {
   const router = useRouter()
@@ -27,45 +29,61 @@ export default function AssetsPage() {
   const [editAsset, setEditAsset] = useState(null)
   const [deleteId, setDeleteId] = useState(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [typeManagerOpen, setTypeManagerOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [importing, setImporting] = useState(false)
   const fileInputRef = useRef(null)
+  const { types, getTypeMeta, reload: reloadAssetTypes } = useAssetTypes()
+  const isAdmin = user?.role === 'admin'
 
   useEffect(() => {
     fetch('/api/auth/me').then(r => r.json()).then(d => {
       if (!d.user) { router.replace('/login'); return }
-      if (d.user.role !== 'admin') { toast.error('Akses ditolak'); router.replace('/'); return }
       setUser(d.user)
       loadAssets()
     })
   }, [router])
 
   const loadAssets = async () => {
-    setLoading(true)
-    const d = await (await fetch('/api/assets')).json()
-    setAssets(d.assets || [])
-    setLoading(false)
+    try {
+      const res = await fetch('/api/assets')
+      if (!res.ok) throw new Error(`Assets API ${res.status}`)
+      const d = await res.json()
+      setAssets(Array.isArray(d.assets) ? d.assets : [])
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production') console.error('[AssetsPage] assets load failed', err)
+      setAssets([])
+      toast.error('Gagal memuat data asset')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const filtered = useMemo(() => {
-    let r = assets
+    let r = Array.isArray(assets) ? assets.filter(Boolean) : []
     if (search) {
       const q = search.toLowerCase()
-      r = r.filter(a => a.name.toLowerCase().includes(q) || a.address?.toLowerCase().includes(q) || a.area?.toLowerCase().includes(q))
+      r = r.filter(a => a?.name?.toLowerCase().includes(q) || a?.address?.toLowerCase().includes(q) || a?.area?.toLowerCase().includes(q))
     }
-    if (filterType !== 'all') r = r.filter(a => a.type === filterType)
-    if (filterStatus !== 'all') r = r.filter(a => a.status === filterStatus)
+    if (filterType !== 'all') r = r.filter(a => a?.type === filterType)
+    if (filterStatus !== 'all') r = r.filter(a => a?.status === filterStatus)
     return r
   }, [assets, search, filterType, filterStatus])
 
   const handleDelete = async () => {
     if (!deleteId) return
     try {
+      setDeleting(true)
       const res = await fetch(`/api/assets/${deleteId}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error('Gagal hapus')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Gagal hapus')
       toast.success('Asset dihapus')
       setDeleteId(null)
       loadAssets()
     } catch (err) {
       toast.error(err.message)
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -77,6 +95,7 @@ export default function AssetsPage() {
     const file = e.target.files?.[0]
     if (!file) return
     try {
+      setImporting(true)
       const csv = await file.text()
       const res = await fetch('/api/assets/import', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv })
@@ -88,8 +107,16 @@ export default function AssetsPage() {
     } catch (err) {
       toast.error(err.message)
     } finally {
+      setImporting(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
+  }
+
+  const resetFilters = () => {
+    setSearch('')
+    setFilterType('all')
+    setFilterStatus('all')
+    toast.success('Filter direset')
   }
 
   if (!user) {
@@ -127,15 +154,24 @@ export default function AssetsPage() {
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <input type="file" ref={fileInputRef} accept=".csv" onChange={handleImport} className="hidden" />
-              <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900 hidden sm:inline-flex">
-                <Upload className="w-4 h-4 mr-2" /> Import CSV
+              {isAdmin && (
+                <>
+                  <Button variant="outline" onClick={() => setTypeManagerOpen(true)} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900">
+                    <Tags className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Asset Type</span>
+                  </Button>
+                  <Button variant="outline" disabled={importing} onClick={() => fileInputRef.current?.click()} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900">
+                    {importing ? <Loader2 className="w-4 h-4 sm:mr-2 animate-spin" /> : <Upload className="w-4 h-4 sm:mr-2" />} <span className="hidden sm:inline">Import CSV</span>
+                  </Button>
+                </>
+              )}
+              <Button variant="outline" onClick={handleExport} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900">
+                <Download className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Export CSV</span>
               </Button>
-              <Button variant="outline" onClick={handleExport} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900 hidden sm:inline-flex">
-                <Download className="w-4 h-4 mr-2" /> Export CSV
-              </Button>
-              <Button onClick={() => { setEditAsset(null); setDialogOpen(true) }} className="bg-red-600 hover:bg-red-700">
-                <Plus className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Add Asset</span>
-              </Button>
+              {isAdmin && (
+                <Button onClick={() => { setEditAsset(null); setDialogOpen(true) }} className="bg-red-600 hover:bg-red-700">
+                  <Plus className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Add Asset</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -148,7 +184,7 @@ export default function AssetsPage() {
               <SelectTrigger className="w-36 md:w-44 bg-zinc-950 border-zinc-800"><SelectValue placeholder="All Types" /></SelectTrigger>
               <SelectContent className="bg-zinc-900 border-zinc-800 text-white">
                 <SelectItem value="all">All Types</SelectItem>
-                {ASSET_TYPES.map(t => (<SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>))}
+                {types.map(t => (<SelectItem key={t.value} value={t.value}>{t.label}{t.is_active === false ? ' (Inactive)' : ''}</SelectItem>))}
               </SelectContent>
             </Select>
             <Select value={filterStatus} onValueChange={setFilterStatus}>
@@ -158,8 +194,11 @@ export default function AssetsPage() {
                 {STATUSES.map(s => (<SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>))}
               </SelectContent>
             </Select>
+            <Button variant="outline" onClick={resetFilters} className="border-zinc-800 text-zinc-300 hover:bg-zinc-900">
+              <RotateCcw className="w-4 h-4 md:mr-2" /> <span className="hidden md:inline">Reset Filter</span>
+            </Button>
             <div className="text-sm text-zinc-500 ml-auto whitespace-nowrap">
-              <span className="text-white font-bold">{filtered.length}</span> / {assets.length}
+              <span className="text-white font-bold">{filtered.length}</span> / {(Array.isArray(assets) ? assets : []).length}
             </div>
           </div>
         </div>
@@ -175,7 +214,7 @@ export default function AssetsPage() {
                   <TableHead className="text-zinc-500 uppercase text-[10px] tracking-widest font-bold">Status</TableHead>
                   <TableHead className="text-zinc-500 uppercase text-[10px] tracking-widest font-bold">Area</TableHead>
                   <TableHead className="text-zinc-500 uppercase text-[10px] tracking-widest font-bold">Coordinates</TableHead>
-                  <TableHead className="text-zinc-500 uppercase text-[10px] tracking-widest font-bold text-right">Actions</TableHead>
+                  <TableHead className="text-zinc-500 uppercase text-[10px] tracking-widest font-bold text-right">{isAdmin ? 'Actions' : 'View Only'}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -196,8 +235,8 @@ export default function AssetsPage() {
                             <div className="w-10 h-10 rounded-md flex items-center justify-center text-sm font-bold" style={{ background: `${tm.color}25`, color: tm.color }}>{tm.icon}</div>
                           )}
                           <div>
-                            <p className="text-sm font-semibold text-white">{a.name}</p>
-                            <p className="text-xs text-zinc-500 truncate max-w-[260px]">{a.address}</p>
+                            <p className="text-sm font-semibold text-white">{a.name || 'Untitled asset'}</p>
+                            <p className="text-xs text-zinc-500 truncate max-w-[260px]">{a.address || '-'}</p>
                           </div>
                         </div>
                       </TableCell>
@@ -207,15 +246,21 @@ export default function AssetsPage() {
                       <TableCell>
                         <Badge className="text-white border-0" style={{ background: sm.color }}>{sm.label}</Badge>
                       </TableCell>
-                      <TableCell className="text-sm text-zinc-300">{a.area}</TableCell>
-                      <TableCell className="text-xs font-mono text-zinc-400">{a.latitude?.toFixed(4)}, {a.longitude?.toFixed(4)}</TableCell>
+                      <TableCell className="text-sm text-zinc-300">{a.area || '-'}</TableCell>
+                      <TableCell className="text-xs font-mono text-zinc-400">{Number.isFinite(Number(a.latitude)) ? Number(a.latitude).toFixed(4) : '-'}, {Number.isFinite(Number(a.longitude)) ? Number(a.longitude).toFixed(4) : '-'}</TableCell>
                       <TableCell className="text-right">
-                        <Button size="sm" variant="ghost" onClick={() => { setEditAsset(a); setDialogOpen(true) }} className="text-zinc-400 hover:text-white hover:bg-zinc-800">
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setDeleteId(a.id)} className="text-zinc-400 hover:text-red-400 hover:bg-red-600/10">
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        {isAdmin ? (
+                          <>
+                            <Button size="sm" variant="ghost" onClick={() => { setEditAsset(a); setDialogOpen(true) }} className="text-zinc-400 hover:text-white hover:bg-zinc-800">
+                              <Edit className="w-4 h-4" />
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setDeleteId(a.id)} className="text-zinc-400 hover:text-red-400 hover:bg-red-600/10">
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </>
+                        ) : (
+                          <span className="text-xs text-zinc-500">Read only</span>
+                        )}
                       </TableCell>
                     </TableRow>
                   )
@@ -226,7 +271,8 @@ export default function AssetsPage() {
         </div>
       </main>
 
-      <AssetFormDialog open={dialogOpen} onOpenChange={setDialogOpen} initial={editAsset} onSaved={loadAssets} />
+      {isAdmin && <AssetFormDialog open={dialogOpen} onOpenChange={setDialogOpen} initial={editAsset} onSaved={loadAssets} />}
+      {isAdmin && <AssetTypeManager open={typeManagerOpen} onOpenChange={(open) => { setTypeManagerOpen(open); if (!open) { reloadAssetTypes(); loadAssets() } }} />}
 
       <AlertDialog open={!!deleteId} onOpenChange={(o) => !o && setDeleteId(null)}>
         <AlertDialogContent className="bg-[#0c0c0e] border-zinc-800 text-white">
@@ -237,8 +283,10 @@ export default function AssetsPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="bg-zinc-900 border-zinc-800 text-white hover:bg-zinc-800">Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} className="bg-red-600 hover:bg-red-700">Delete</AlertDialogAction>
+            <AlertDialogCancel disabled={deleting} className="bg-zinc-900 border-zinc-800 text-white hover:bg-zinc-800">Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={deleting} onClick={handleDelete} className="bg-red-600 hover:bg-red-700">
+              {deleting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Delete
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
