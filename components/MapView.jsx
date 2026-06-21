@@ -91,6 +91,7 @@ export default function MapView({
   multiPoint = false,
   routePoints = null,
   routeGeometry = null,
+  fallbackMode = false,
   routeEditable = false,
   onRoutePointsChange,
   coveredIds = null,
@@ -107,6 +108,7 @@ export default function MapView({
   const [loadError, setLoadError] = useState('')
   const [retryCount, setRetryCount] = useState(0)
   const [mapTheme, setMapTheme] = useState(MAP_THEMES.ASSET_FOCUS)
+  const [clientRouteGeometry, setClientRouteGeometry] = useState(null)
   const { getTypeMeta } = useAssetTypes()
 
   const c = center || BELITUNG_CENTER
@@ -284,12 +286,51 @@ export default function MapView({
     }
   }, [google, picker, multiPoint, focusAsset])
 
+  // Compute client-side directions if geometry is not provided or in fallback mode
+  useEffect(() => {
+    if (!google || (!fallbackMode && safeRouteGeometry?.length >= 2) || !safeRoutePoints || safeRoutePoints.length < 2) {
+      setClientRouteGeometry(null)
+      return
+    }
+
+    let active = true
+    fetch('/api/google/directions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ points: safeRoutePoints })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (!active) return
+        if (data.status === 'OK') {
+          if (data.routes?.[0]?.route_geometry) {
+            setClientRouteGeometry(data.routes[0].route_geometry)
+          } else if (data.routes?.[0]?.overview_polyline?.points && google.maps.geometry?.encoding) {
+            const path = google.maps.geometry.encoding.decodePath(data.routes[0].overview_polyline.points)
+            setClientRouteGeometry(path.map(p => ({ lat: p.lat(), lng: p.lng() })))
+          } else {
+            setClientRouteGeometry(null)
+          }
+        } else {
+          setClientRouteGeometry(null)
+        }
+      })
+      .catch(err => {
+        if (!active) return
+        console.error('[MapView] Directions API proxy error:', err)
+        setClientRouteGeometry(null)
+      })
+
+    return () => { active = false }
+  }, [google, safeRoutePoints, safeRouteGeometry, fallbackMode])
+
   // Route polyline & markers
   useEffect(() => {
     const map = mapRef.current
     if (!google || !map || !safeRoutePoints) return
     clearOverlays(routeOverlaysRef)
-    const display = safeRouteGeometry?.length >= 2 ? safeRouteGeometry : safeRoutePoints
+    const validBackendGeometry = !fallbackMode && safeRouteGeometry?.length >= 2
+    const display = validBackendGeometry ? safeRouteGeometry : (clientRouteGeometry?.length >= 2 ? clientRouteGeometry : safeRoutePoints)
     if (display.length >= 2) {
       const outline = new google.maps.Polyline({ path: display, geodesic: true, strokeColor: '#FFFFFF', strokeOpacity: 0.95, strokeWeight: 8, map })
       const line = new google.maps.Polyline({ path: display, geodesic: true, strokeColor: '#FF6B00', strokeOpacity: 1, strokeWeight: 6, map })
@@ -313,13 +354,14 @@ export default function MapView({
       routeOverlaysRef.current.push(marker)
     })
     return () => clearOverlays(routeOverlaysRef)
-  }, [google, safeRoutePoints, safeRouteGeometry, multiPoint, routeEditable, onRoutePointsChange, routePoints])
+  }, [google, safeRoutePoints, safeRouteGeometry, clientRouteGeometry, fallbackMode, multiPoint, routeEditable, onRoutePointsChange, routePoints])
 
   // Fit route bounds
   useEffect(() => {
     const map = mapRef.current
     if (!google || !map || !fitRouteBounds) return
-    const display = safeRouteGeometry?.length >= 2 ? safeRouteGeometry : safeRoutePoints
+    const validBackendGeometry = !fallbackMode && safeRouteGeometry?.length >= 2
+    const display = validBackendGeometry ? safeRouteGeometry : (clientRouteGeometry?.length >= 2 ? clientRouteGeometry : safeRoutePoints)
     if (!display?.length) return
     const bounds = new google.maps.LatLngBounds()
     display.forEach(p => bounds.extend(p))

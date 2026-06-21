@@ -17,7 +17,7 @@ export default function FilterPanel({ selectedTypes, onChange }) {
   const none = () => onChange([])
 
   return (
-    <div className="absolute top-4 left-4 z-[1000] w-64 rounded-xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 shadow-2xl overflow-hidden">
+    <div className="absolute top-[72px] md:top-4 left-4 z-[900] w-64 rounded-xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 shadow-2xl overflow-hidden">
       <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between px-4 py-3 hover:bg-zinc-900/60 transition">
         <div className="flex items-center gap-2">
           <Filter className="w-4 h-4 text-red-500" />

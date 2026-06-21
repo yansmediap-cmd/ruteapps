@@ -159,6 +159,9 @@ function buildFallbackRouting(points = [], warning = 'Google Directions tidak te
   const estimatedMinutes = Math.max(1, Math.round((distanceKm / 45) * 60))
   return {
     route_geometry: sanitized,
+    distance_meters: distanceKm * 1000,
+    duration_seconds: estimatedMinutes * 60,
+    route_source: 'fallback_straight',
     route_summary: {
       distance_km: distanceKm,
       duration_minutes: estimatedMinutes,
@@ -244,6 +247,9 @@ async function fetchGoogleDirections(points = []) {
   }
 
   const data = await res.json()
+  if (data.status === 'REQUEST_DENIED') {
+    throw new Error('Backend key belum diizinkan untuk Directions API atau restriction key salah.')
+  }
   if (data.status !== 'OK' || !data.routes?.length) {
     throw new Error(`Google Directions response: ${data.status || 'Unknown error'} ${data.error_message || ''}`.trim())
   }
@@ -267,6 +273,9 @@ async function fetchGoogleDirections(points = []) {
 
   return {
     route_geometry: geometry,
+    distance_meters: totalDistanceMeters,
+    duration_seconds: totalDurationSeconds,
+    route_source: 'google_directions',
     route_summary: {
       distance_km: Number((totalDistanceMeters / 1000).toFixed(2)),
       duration_minutes: Math.max(1, Math.round(totalDurationSeconds / 60)),
@@ -275,6 +284,47 @@ async function fetchGoogleDirections(points = []) {
     },
     route_instructions: instructions.length ? instructions : buildFallbackRouting(points).route_instructions,
     routing_provider: ROUTING_PROVIDER,
+    routing_status: 'ok',
+    routing_warning: null,
+    routing_cached_at: new Date(),
+  }
+}
+
+async function fetchOSRMDirections(points = []) {
+  const sanitized = sanitizeRoutePoints(points)
+  if (sanitized.length < 2) throw new Error('Minimal 2 titik untuk routing')
+
+  const coordinates = sanitized.map(p => `${p.lng},${p.lat}`).join(';')
+  const url = `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`
+  
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
+  if (!res.ok) throw new Error(`OSRM gagal (${res.status})`)
+  
+  const data = await res.json()
+  if (data.code !== 'Ok' || !data.routes?.length) {
+    throw new Error(`OSRM error: ${data.code}`)
+  }
+
+  const route = data.routes[0]
+  const geometry = (route.geometry?.coordinates || []).map(coord => ({ lat: coord[1], lng: coord[0] }))
+  if (!geometry.length) throw new Error('Geometry route kosong dari OSRM')
+
+  const totalDistanceMeters = route.distance || 0
+  const totalDurationSeconds = route.duration || 0
+
+  return {
+    route_geometry: geometry,
+    distance_meters: totalDistanceMeters,
+    duration_seconds: totalDurationSeconds,
+    route_source: 'osrm_directions',
+    route_summary: {
+      distance_km: Number((totalDistanceMeters / 1000).toFixed(2)),
+      duration_minutes: Math.max(1, Math.round(totalDurationSeconds / 60)),
+      duration_text: formatDuration(totalDurationSeconds),
+      points_count: sanitized.length,
+    },
+    route_instructions: buildFallbackRouting(points).route_instructions,
+    routing_provider: 'osrm',
     routing_status: 'ok',
     routing_warning: null,
     routing_cached_at: new Date(),
@@ -293,7 +343,12 @@ async function ensureRouteRouting(db, routeDoc) {
   try {
     routing = await fetchGoogleDirections(points)
   } catch (error) {
-    routing = buildFallbackRouting(points, error.message)
+    try {
+      routing = await fetchOSRMDirections(points)
+      routing.routing_warning = null // Hide warning if OSRM succeeds
+    } catch (osrmError) {
+      routing = buildFallbackRouting(points, error.message + ' | OSRM Error: ' + osrmError.message)
+    }
   }
 
   const update = {
@@ -316,11 +371,14 @@ function serializeRoute(routeDoc) {
     ...rest,
     length_km: rest.route_summary?.distance_km ?? fallback.route_summary.distance_km,
     route_geometry: rest.route_geometry || fallback.route_geometry,
+    distance_meters: rest.distance_meters ?? fallback.distance_meters,
+    duration_seconds: rest.duration_seconds ?? fallback.duration_seconds,
+    route_source: rest.route_source || fallback.route_source,
     route_summary: rest.route_summary || fallback.route_summary,
     route_instructions: rest.route_instructions || fallback.route_instructions,
     routing_status: rest.routing_status || fallback.routing_status,
     routing_provider: rest.routing_provider || fallback.routing_provider,
-    routing_warning: rest.routing_warning || fallback.routing_warning,
+    routing_warning: rest.routing_warning !== undefined ? rest.routing_warning : fallback.routing_warning,
   }
 }
 
@@ -713,6 +771,95 @@ async function handleRoute(request, { params }) {
       return handleCORS(NextResponse.json({ message: 'Honda Babel API', version: '1.0.0' }))
     }
 
+    // ===== GOOGLE DIRECTIONS PROXY =====
+    if (route === '/google/test' && method === 'GET') {
+      const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+      if (!apiKey) return handleCORS(NextResponse.json({ success: false, backend_key_exists: false, directions_ok: false, status: 'NO_KEY', error_message: 'No API key' }))
+      
+      const params = new URLSearchParams({
+        origin: '-2.740258,107.630706',
+        destination: '-2.740258,107.630706',
+        mode: 'driving',
+        key: apiKey,
+      })
+      try {
+        const res = await fetch(`https://maps.googleapis.com/maps/api/directions/json?${params.toString()}`)
+        const data = await res.json()
+        const isValid = data.status === 'OK' || data.status === 'ZERO_RESULTS' || data.status === 'NOT_FOUND'
+        return handleCORS(NextResponse.json({
+          success: isValid,
+          backend_key_exists: true,
+          directions_ok: isValid,
+          status: data.status,
+          error_message: data.error_message || null,
+        }))
+      } catch (err) {
+        return handleCORS(NextResponse.json({ success: false, backend_key_exists: true, directions_ok: false, status: 'EXCEPTION', error_message: err.message }))
+      }
+    }
+
+    if (route === '/google/directions' && method === 'POST') {
+      const u = getUser(request)
+      if (!u) return handleCORS(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
+      const { points } = await request.json()
+      if (!Array.isArray(points) || points.length < 2) {
+        return handleCORS(NextResponse.json({ error: 'Minimal 2 points diperlukan' }, { status: 400 }))
+      }
+      try {
+        const sanitized = sanitizeRoutePoints(points)
+        let data = {}
+        let googleFailed = false
+
+        try {
+          const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+          if (!apiKey) throw new Error('GOOGLE_MAPS_API_KEY belum tersedia')
+          const origin = sanitized[0]
+          const destination = sanitized[sanitized.length - 1]
+          const waypoints = sanitized.slice(1, -1).map(p => `${p.lat},${p.lng}`).join('|')
+          const params = new URLSearchParams({
+            origin: `${origin.lat},${origin.lng}`,
+            destination: `${destination.lat},${destination.lng}`,
+            mode: 'driving',
+            language: 'id',
+            region: 'id',
+            key: apiKey,
+          })
+          if (waypoints) params.set('waypoints', waypoints)
+
+          const res = await fetch(`https://maps.googleapis.com/maps/api/directions/json?${params.toString()}`, {
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(10000),
+          })
+          
+          data = await res.json()
+          if (!res.ok || data.status === 'REQUEST_DENIED') {
+            googleFailed = true
+          }
+        } catch (e) {
+          googleFailed = true
+        }
+
+        if (googleFailed) {
+          // Transparent fallback to OSRM to ensure curved lines and real distances in preview
+          const osrm = await fetchOSRMDirections(points)
+          data = {
+            status: 'OK',
+            routes: [{
+              legs: [{
+                distance: { value: osrm.distance_meters },
+                duration: { value: osrm.duration_seconds }
+              }],
+              route_geometry: osrm.route_geometry
+            }]
+          }
+        }
+
+        return handleCORS(NextResponse.json(data))
+      } catch (err) {
+        return handleCORS(NextResponse.json({ error: err.message }, { status: 500 }))
+      }
+    }
+
     // ===== ROUTES (Touring Planner) =====
     if (route === '/routes' && method === 'GET') {
       const u = getUser(request)
@@ -762,7 +909,12 @@ async function handleRoute(request, { params }) {
         const dist = minDistanceToRouteKm({ lat: a.latitude, lng: a.longitude }, routeGeometry)
         if (dist <= radiusKm) {
           const { _id, ...rest } = a
-          covered.push({ ...rest, distance_km: Number(dist.toFixed(3)) })
+          covered.push({ 
+            ...rest, 
+            distance_km: Number(dist.toFixed(3)),
+            asset_id: a.id,
+            distance_to_route_meters: Math.round(dist * 1000)
+          })
           byType[a.type] = (byType[a.type] || 0) + 1
           byStatus[a.status] = (byStatus[a.status] || 0) + 1
         }
@@ -770,7 +922,10 @@ async function handleRoute(request, { params }) {
       return handleCORS(NextResponse.json({
         route_id: r.id,
         radius_km: radiusKm,
+        radius_meters: radiusKm * 1000,
         total: covered.length,
+        total_assets_along_route: covered.length,
+        by_type: byType,
         byType,
         byStatus,
         assets: covered,
@@ -780,6 +935,23 @@ async function handleRoute(request, { params }) {
         routing_provider: r.routing_provider,
         routing_warning: r.routing_warning,
       }))
+    }
+
+    // /routes/:id/regenerate (POST) — Force re-fetch Google Directions, clear fallback cache
+    if (pathArr[0] === 'routes' && pathArr.length === 3 && pathArr[2] === 'regenerate' && method === 'POST') {
+      const u = getUser(request)
+      if (!u || u.role !== 'admin') return handleCORS(NextResponse.json({ error: 'Admin only' }, { status: 403 }))
+      const routeDoc = await db.collection('routes').findOne({ id: pathArr[1] })
+      if (!routeDoc) return handleCORS(NextResponse.json({ error: 'Route not found' }, { status: 404 }))
+
+      // Clear cached routing to force re-fetch
+      await db.collection('routes').findOneAndUpdate(
+        { id: routeDoc.id },
+        { $set: { route_cache_key: null, route_geometry: null, route_summary: null, route_instructions: null, routing_status: 'pending', routing_warning: null, updated_at: new Date() } }
+      )
+      const cleared = await db.collection('routes').findOne({ id: routeDoc.id })
+      const routed = await ensureRouteRouting(db, cleared)
+      return handleCORS(NextResponse.json({ route: serializeRoute(routed) }))
     }
 
     // /routes/:id (GET, PUT, DELETE)

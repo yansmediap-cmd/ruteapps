@@ -48,9 +48,9 @@ function CoverageInner({ route, coverage }) {
             <p className="text-2xl font-black text-blue-400 leading-none">{Number(distanceKm || 0).toFixed(1)}</p>
             <p className="text-[9px] text-zinc-500 mt-1 uppercase tracking-wider font-semibold">Km Total</p>
           </div>
-          <div className="rounded-xl bg-gradient-to-br from-emerald-600/20 to-emerald-900/5 border border-emerald-900/40 p-3">
+          <div className="rounded-xl bg-gradient-to-br from-emerald-600/20 to-emerald-900/5 border border-emerald-900/40 p-3 flex flex-col justify-center">
             <Clock className="w-4 h-4 text-emerald-400 mb-2 opacity-80" />
-            <p className="text-xl font-black text-emerald-400 leading-none truncate">{durationText}</p>
+            <p className="text-lg font-black text-emerald-400 leading-none whitespace-normal break-words">{durationText}</p>
             <p className="text-[9px] text-zinc-500 mt-1 uppercase tracking-wider font-semibold">Estimasi</p>
           </div>
         </div>
@@ -63,14 +63,25 @@ function CoverageInner({ route, coverage }) {
           </div>
           <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3">
             <Navigation className="w-4 h-4 text-amber-400 mb-2 opacity-80" />
-            <p className="text-xs font-bold text-white leading-tight uppercase truncate">{routingProvider || 'routing'}</p>
+            <p className="text-xs font-bold text-white leading-tight truncate">
+              {(coverage?.route_source || route?.route_source) === 'google_directions' ? 'Google Directions' : 
+               (coverage?.route_source || route?.route_source) === 'osrm_directions' ? 'Directions API' : 'Fallback - Directions Error'}
+            </p>
             <p className="text-[9px] text-zinc-500 mt-1 uppercase tracking-wider font-semibold">{routingStatus || 'ready'}</p>
           </div>
         </div>
 
         <div className="rounded-lg bg-amber-600/10 border border-amber-900/40 p-3">
           <p className="text-[11px] text-amber-300 font-semibold">Radius pencarian: {coverage.radius_km} km / 500 m dari geometri jalan rute</p>
-          {(coverage.routing_warning || route?.routing_warning) && <p className="text-[10px] text-amber-200/70 mt-1">{coverage.routing_warning || route.routing_warning}</p>}
+          {(coverage.routing_warning || route?.routing_warning) && (
+            <details className="mt-2 group">
+              <summary className="text-[10px] text-amber-400 font-semibold cursor-pointer select-none flex items-center gap-1 hover:text-amber-300">
+                Directions API error
+                <span className="text-[9px] text-amber-500/60 group-open:hidden">(Detail)</span>
+              </summary>
+              <p className="text-[9px] text-amber-200/70 mt-1 pl-2 border-l border-amber-500/30 leading-relaxed">{coverage.routing_warning || route.routing_warning}</p>
+            </details>
+          )}
         </div>
 
         <div>

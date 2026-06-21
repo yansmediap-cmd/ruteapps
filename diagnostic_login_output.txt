@@ -1,0 +1,17 @@
+node:internal/child_process:420
+    throw new ErrnoException(err, 'spawn');
+          ^
+
+Error: spawn ETXTBSY
+    at ChildProcess.spawn (node:internal/child_process:420:11)
+    at Object.spawn (node:child_process:762:9)
+    at new Process (/home/ubuntu/ruteapps/node_modules/@puppeteer/browsers/lib/cjs/launch.js:146:56)
+    at launch (/home/ubuntu/ruteapps/node_modules/@puppeteer/browsers/lib/cjs/launch.js:50:12)
+    at ChromeLauncher.launch (/home/ubuntu/ruteapps/node_modules/puppeteer-core/lib/cjs/puppeteer/node/ProductLauncher.js:87:54)
+    at async /home/ubuntu/ruteapps/diagnostic_login.js:4:19 {
+  errno: -26,
+  code: 'ETXTBSY',
+  syscall: 'spawn'
+}
+
+Node.js v20.20.2

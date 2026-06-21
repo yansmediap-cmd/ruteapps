@@ -1,5 +1,6 @@
 'use client'
 
+import { useState, useEffect } from 'react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Badge } from '@/components/ui/badge'
 import { getStatusMeta } from '@/lib/constants'
@@ -9,6 +10,12 @@ import { format } from 'date-fns'
 
 export default function AssetDrawer({ asset, open, onOpenChange }) {
   const { getTypeMeta } = useAssetTypes()
+  const [imgError, setImgError] = useState(false)
+
+  useEffect(() => {
+    setImgError(false)
+  }, [asset?.id])
+
   if (!asset) return null
   const typeMeta = getTypeMeta(asset.type)
   const statusMeta = getStatusMeta(asset.status)
@@ -18,12 +25,17 @@ export default function AssetDrawer({ asset, open, onOpenChange }) {
       <SheetContent side="right" className="w-full sm:max-w-md bg-[#0c0c0e] border-zinc-900 text-white p-0 overflow-y-auto">
         {/* Photo header */}
         <div className="relative h-56 bg-gradient-to-br from-zinc-900 to-zinc-950 overflow-hidden">
-          {asset.photo_url ? (
-            <img src={asset.photo_url} alt={asset.name} className="w-full h-full object-cover" />
+          {asset.photo_url && !imgError ? (
+            <img 
+              src={asset.photo_url} 
+              alt={asset.name} 
+              className="w-full h-full object-cover" 
+              onError={() => setImgError(true)}
+            />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center text-zinc-700">
-              <ImageIcon className="w-12 h-12 mb-2" />
-              <span className="text-xs uppercase tracking-wider">No Photo</span>
+            <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-950/80 text-zinc-600 border-b border-zinc-900">
+              <ImageIcon className="w-12 h-12 mb-3 opacity-50" />
+              <span className="text-[10px] uppercase tracking-widest font-semibold opacity-70">Foto belum tersedia</span>
             </div>
           )}
           <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0c0c0e] to-transparent" />

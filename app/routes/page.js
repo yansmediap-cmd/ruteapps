@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
-import { Plus, Search, Edit, Trash2, Loader2, Route as RouteIcon, MapPin, Menu, Eye, CheckCircle2 } from 'lucide-react'
+import { Plus, Search, Edit, Trash2, Loader2, Route as RouteIcon, MapPin, Menu, Eye, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react'
 import { getStoredActiveRouteId, setStoredActiveRouteId } from '@/lib/activeRoute'
 
 const MapView = dynamic(() => import('@/components/MapView'), { ssr: false })
@@ -81,6 +81,23 @@ export default function RoutesPage() {
       }
       toast.success('Rute dihapus')
       setDeleteId(null)
+      loadRoutes()
+    } catch (err) {
+      toast.error(err.message)
+    }
+  }
+
+  const handleRegenerate = async (routeId) => {
+    try {
+      toast.info('Regenerating route geometry...')
+      const res = await fetch(`/api/routes/${routeId}/regenerate`, { method: 'POST' })
+      const d = await res.json()
+      if (!res.ok) throw new Error(d.error || 'Gagal regenerate')
+      if (d.route?.routing_status === 'fallback') {
+        toast.warning(`Route masih fallback: ${d.route.routing_warning || 'Google Directions API error'}`)
+      } else {
+        toast.success('Route geometry berhasil diperbarui!')
+      }
       loadRoutes()
     } catch (err) {
       toast.error(err.message)
@@ -158,6 +175,11 @@ export default function RoutesPage() {
                       <div className="flex items-center gap-3 text-xs text-zinc-400 mb-3">
                         <span className="flex items-center gap-1"><MapPin className="w-3 h-3 text-amber-500" /> {r.points?.length || 0} titik</span>
                         <span className="flex items-center gap-1"><RouteIcon className="w-3 h-3 text-blue-500" /> {(r.length_km || 0).toFixed(1)} km</span>
+                        {r.route_source === 'google_directions' || r.route_source === 'osrm_directions' ? (
+                          <span className="flex items-center gap-1 text-blue-400"><RouteIcon className="w-3 h-3" /> Google Directions</span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-yellow-500"><AlertTriangle className="w-3 h-3" /> Fallback</span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-900">
                         <Button size="sm" onClick={() => handleSetActiveRoute(r)} className={`flex-1 text-xs ${isActive ? 'bg-amber-500 text-black hover:bg-amber-400' : 'bg-amber-600 hover:bg-amber-700'}`}>
@@ -168,6 +190,11 @@ export default function RoutesPage() {
                         </Button>
                         {isAdmin && (
                           <>
+                            {r.routing_status === 'fallback' && (
+                              <Button size="sm" variant="ghost" onClick={() => handleRegenerate(r.id)} title="Regenerate route dari Google Directions" className="text-yellow-400 hover:text-yellow-300 hover:bg-yellow-600/10">
+                                <RefreshCw className="w-4 h-4" />
+                              </Button>
+                            )}
                             <Button size="sm" variant="ghost" onClick={() => { setEditRoute(r); setDialogOpen(true) }} className="text-zinc-400 hover:text-white hover:bg-zinc-900">
                               <Edit className="w-4 h-4" />
                             </Button>
@@ -215,7 +242,26 @@ export default function RoutesPage() {
                   <Badge className="bg-amber-600/20 border-amber-900/40 text-amber-400">{previewRoute.points?.length || 0} titik</Badge>
                   <Badge className="bg-blue-600/20 border-blue-900/40 text-blue-400">{(previewRoute.length_km || 0).toFixed(1)} km</Badge>
                   <Badge className="bg-emerald-600/20 border-emerald-900/40 text-emerald-400">{previewRoute.route_summary?.duration_text || 'Estimasi tersedia'}</Badge>
+                  {previewRoute.route_source === 'google_directions' || previewRoute.route_source === 'osrm_directions' ? (
+                    <Badge className="bg-blue-600/20 border-blue-900/40 text-blue-400">Google Directions</Badge>
+                  ) : (
+                    <Badge className="bg-yellow-600/20 border-yellow-900/40 text-yellow-400"><AlertTriangle className="w-3 h-3 mr-1" />Fallback - periksa API</Badge>
+                  )}
                 </div>
+                {previewRoute.routing_warning && (
+                  <div className="rounded-lg bg-yellow-950/30 border border-yellow-900/40 p-3 text-xs text-yellow-300 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold mb-1">Route Warning</p>
+                      <p>{previewRoute.routing_warning}</p>
+                      {isAdmin && (
+                        <Button size="sm" variant="outline" onClick={() => handleRegenerate(previewRoute.id)} className="mt-2 border-yellow-800 text-yellow-400 hover:bg-yellow-600/10 text-xs">
+                          <RefreshCw className="w-3 h-3 mr-1" /> Regenerate Route
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-1.5 pt-3">
                   {(previewRoute.points || []).map((p, i) => (
                     <div key={i} className="flex items-center gap-2 text-sm">

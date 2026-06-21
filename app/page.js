@@ -223,14 +223,14 @@ export default function App() {
         <FilterPanel selectedTypes={selectedTypes} onChange={setSelectedTypes} />
 
         {/* Route selector (top center) */}
-        <div className="absolute top-3 md:top-4 left-1/2 -translate-x-1/2 z-[1000] mt-14 md:mt-0">
+        <div className="absolute top-[72px] md:top-4 left-1/2 -translate-x-1/2 z-[1000] w-[90%] md:w-auto max-w-[320px]">
           <RouteSelector routes={routes} selectedId={selectedRouteId} onChange={handleActiveRouteChange} />
         </div>
 
         {routeActive && (
           <button
             onClick={() => setShowActiveRoute(v => !v)}
-            className="absolute top-[7.25rem] md:top-20 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 text-xs font-semibold text-white shadow-2xl"
+            className="absolute top-[130px] md:top-20 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 text-xs font-semibold text-white shadow-2xl transition"
           >
             {showActiveRoute ? <ToggleRight className="w-4 h-4 text-emerald-400" /> : <ToggleLeft className="w-4 h-4 text-zinc-500" />}
             Tampilkan Rute Aktif {showActiveRoute ? 'ON' : 'OFF'}
@@ -245,13 +245,14 @@ export default function App() {
           focusAsset={focusAsset}
           routePoints={displayRoute ? activeRoute.points : null}
           routeGeometry={displayRoute ? activeRoute.route_geometry : null}
+          fallbackMode={displayRoute && activeRoute.routing_status === 'fallback'}
           coveredIds={displayRoute ? coveredIds : null}
           fitRouteBounds={displayRoute}
           key={`map-${fitBoundsKey}`}
         />
 
         {/* Floating stats badge */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 md:left-6 md:translate-x-0 z-[1000] flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 shadow-2xl">
+        <div className="absolute bottom-[90px] md:bottom-8 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0c0c0e]/95 backdrop-blur-xl border border-zinc-800 shadow-2xl">
           {routeActive ? (
             <>
               <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
@@ -294,30 +295,30 @@ function ActiveRouteCard({ route, coverage, onDetail, onClear }) {
   if (!route) return null
 
   return (
-    <div className="hidden lg:block absolute left-6 top-24 z-[1000] w-80 rounded-2xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-amber-900/40 shadow-2xl overflow-hidden">
+    <div className="hidden md:flex absolute left-4 bottom-8 z-[900] w-[300px] flex-col rounded-2xl bg-[#0c0c0e]/95 backdrop-blur-xl border border-amber-900/40 shadow-2xl overflow-hidden">
       <div className="p-4 border-b border-zinc-900 bg-gradient-to-r from-amber-500/10 to-red-500/10">
         <div className="flex items-center gap-2 mb-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
           <p className="text-[10px] uppercase tracking-widest font-bold text-amber-300">Rute Aktif</p>
         </div>
-        <h2 className="text-lg font-black text-white leading-tight line-clamp-2">{route.name}</h2>
+        <h2 className="text-base font-black text-white leading-tight line-clamp-2">{route.name}</h2>
       </div>
       <div className="p-4 space-y-3">
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-3">
-            <MapPin className="w-4 h-4 text-amber-400 mb-2" />
-            <p className="text-lg font-black text-white">{route.points?.length || 0}</p>
-            <p className="text-[10px] text-zinc-500">Titik</p>
+          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-2 text-center flex flex-col justify-center">
+            <MapPin className="w-4 h-4 text-amber-400 mx-auto mb-1" />
+            <p className="text-base font-black text-white leading-none">{route.points?.length || 0}</p>
+            <p className="text-[9px] text-zinc-500 mt-1">Titik</p>
           </div>
-          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-3">
-            <RouteIcon className="w-4 h-4 text-blue-400 mb-2" />
-            <p className="text-lg font-black text-white">{(route.length_km || 0).toFixed(1)}</p>
-            <p className="text-[10px] text-zinc-500">KM</p>
+          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-2 text-center flex flex-col justify-center">
+            <RouteIcon className="w-4 h-4 text-blue-400 mx-auto mb-1" />
+            <p className="text-base font-black text-white leading-none">{(route.length_km || 0).toFixed(1)}</p>
+            <p className="text-[9px] text-zinc-500 mt-1">KM</p>
           </div>
-          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-3">
-            <Clock className="w-4 h-4 text-emerald-400 mb-2" />
-            <p className="text-sm font-black text-white truncate">{route.route_summary?.duration_text || '-'}</p>
-            <p className="text-[10px] text-zinc-500">Waktu</p>
+          <div className="rounded-xl bg-zinc-950/80 border border-zinc-900 p-2 text-center flex flex-col justify-center">
+            <Clock className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
+            <p className="text-sm font-black text-white leading-none whitespace-normal break-words">{route.route_summary?.duration_text || '-'}</p>
+            <p className="text-[9px] text-zinc-500 mt-1">Estimasi</p>
           </div>
         </div>
         <div className="rounded-xl bg-amber-500/10 border border-amber-900/30 p-3">
